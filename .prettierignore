@@ -4,3 +4,5 @@ tools/
 DESIGN.md
 README.md
 bun.lock
+src/client/shaders/composer.generated.ts
+plugin/

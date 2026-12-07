@@ -7,6 +7,7 @@
 
 import { InkBand } from "./band";
 import { installOptics } from "./optics";
+import { installComposerSurface } from "./surface";
 import { installStyle } from "./styles";
 import { TOKENS, TOKEN_SOURCE } from "./tokens";
 import type { ClientContext, Disposable } from "./types";
@@ -33,7 +34,10 @@ export function apply(ctx: ClientContext): void {
     };
   });
 
-  // 3. 自检条：注册失败只降级，不把主题层一起拖下水。
+  // 3. 输入框光学层：拿不到 WebGPU 就安静退出，只保留 DOM 层。
+  ctx.effect(() => installComposerSurface());
+
+  // 4. 自检条：注册失败只降级，不把主题层一起拖下水。
   ctx.effect((): Disposable => {
     try {
       return ctx.slots.inject(COMPOSER_DOCK, () =>
