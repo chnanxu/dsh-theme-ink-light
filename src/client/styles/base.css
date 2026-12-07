@@ -1,0 +1,225 @@
+:root {
+  --ink-t1: 90ms;
+  --ink-t2: 140ms;
+  --ink-t3: 220ms;
+  --ink-t4: 320ms;
+  --ink-ease: cubic-bezier(0.2, 0, 0, 1);
+  --ink-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ink-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* ---------------- 光学层 T0：颗粒 + 暗角，零 GPU ---------------- */
+
+[data-ink-optics] {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  pointer-events: none;
+  contain: strict;
+}
+[data-ink-optics] .ink-grain {
+  position: absolute;
+  inset: 0;
+  opacity: 0.028;
+  background-repeat: repeat;
+  background-size: 168px 168px;
+  background-image: var(--ink-grain-url);
+}
+[data-ink-optics] .ink-vignette {
+  position: absolute;
+  inset: 0;
+  opacity: 0.5;
+  background:
+    radial-gradient(120% 90% at 50% 0%, transparent 55%, rgba(0, 0, 0, 0.045) 100%),
+    radial-gradient(90% 60% at 50% 100%, rgba(0, 0, 0, 0.05), transparent 60%);
+}
+body[data-ds-dark-theme] [data-ink-optics] .ink-grain {
+  opacity: 0.05;
+}
+body[data-ds-dark-theme] [data-ink-optics] .ink-vignette {
+  background:
+    radial-gradient(120% 90% at 50% 0%, transparent 50%, rgba(0, 0, 0, 0.4) 100%),
+    radial-gradient(90% 60% at 50% 100%, rgba(140, 160, 255, 0.05), transparent 60%);
+  opacity: 0.85;
+}
+@media (prefers-reduced-transparency: reduce) {
+  [data-ink-optics] .ink-vignette {
+    background: none;
+  }
+}
+
+/* ---------------- 墨光状态带 ---------------- */
+
+[data-ink-band] {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(760px, 100%);
+  margin: 10px auto 0;
+  padding: 6px 8px 6px 13px;
+  border: 1px solid var(--dsw-alias-border-l1, #e4dfd5);
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--dsw-alias-bg-layer-1, #fbfaf7) 88%, transparent);
+  backdrop-filter: blur(18px) saturate(150%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.7),
+    0 10px 26px rgba(20, 18, 16, 0.07);
+  color: var(--dsw-alias-label-secondary, #5f5a52);
+  font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  user-select: none;
+  transition:
+    border-color var(--ink-t2) var(--ink-ease),
+    box-shadow var(--ink-t3) var(--ink-ease-out),
+    color var(--ink-t2) var(--ink-ease);
+}
+body[data-ds-dark-theme] [data-ink-band] {
+  background: color-mix(in oklab, var(--dsw-alias-bg-layer-2, #191a1e) 72%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.13),
+    0 16px 40px rgba(0, 0, 0, 0.45);
+}
+@media (prefers-reduced-transparency: reduce) {
+  [data-ink-band] {
+    background: var(--dsw-alias-bg-layer-1, #fbfaf7);
+    backdrop-filter: none;
+  }
+  body[data-ds-dark-theme] [data-ink-band] {
+    background: var(--dsw-alias-bg-layer-2, #191a1e);
+  }
+}
+
+[data-ink-band][data-phase="running"] {
+  border-color: color-mix(in oklab, var(--dsw-alias-brand-primary, #4c55c8) 55%, transparent);
+  color: var(--dsw-alias-label-primary, #1a1815);
+}
+[data-ink-band][data-phase="error"] {
+  border-color: color-mix(in oklab, var(--dsw-alias-state-error-primary, #a6362e) 62%, transparent);
+  color: var(--dsw-alias-state-error-primary, #a6362e);
+}
+
+[data-ink-band] .ink-cells {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 12px;
+}
+[data-ink-band] .ink-cell {
+  width: 3px;
+  height: 12px;
+  border-radius: 1px;
+  background: var(--dsw-alias-border-l3, #c4bba9);
+  opacity: 0.4;
+  transition:
+    background-color var(--ink-t1) var(--ink-ease),
+    opacity var(--ink-t1) var(--ink-ease),
+    box-shadow var(--ink-t2) var(--ink-ease);
+}
+[data-ink-band][data-phase="running"] .ink-cell {
+  background: var(--dsw-alias-brand-primary, #4c55c8);
+  opacity: 1;
+  box-shadow: 0 0 8px color-mix(in oklab, var(--dsw-alias-brand-primary, #4c55c8) 55%, transparent);
+}
+[data-ink-band][data-phase="error"] .ink-cell {
+  background: var(--dsw-alias-state-error-primary, #a6362e);
+  opacity: 0.75;
+}
+
+[data-ink-band] .ink-label {
+  font-variant-numeric: tabular-nums;
+  min-width: 3.6em;
+  transition: color var(--ink-t2) var(--ink-ease);
+}
+[data-ink-band] .ink-time {
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-tertiary, #8a8378);
+  opacity: 0.9;
+}
+[data-ink-band] .ink-grow {
+  flex: 1 1 auto;
+}
+
+/* 临时诊断芯片：把 WebGPU 能力写进界面，省掉开 DevTools 的一步。 */
+[data-ink-band] .ink-chip {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dsw-alias-label-tertiary, #8a8378);
+  border: 1px solid var(--dsw-alias-border-l1, #e4dfd5);
+  border-radius: 999px;
+  padding: 1px 7px;
+  opacity: 0.7;
+  white-space: nowrap;
+}
+[data-ink-band] .ink-chip[data-state="yes"] {
+  color: var(--dsw-alias-state-success-primary, #3e6b3a);
+  border-color: currentColor;
+  opacity: 1;
+}
+[data-ink-band] .ink-chip[data-state="no"] {
+  color: var(--dsw-alias-state-error-primary, #a6362e);
+  border-color: currentColor;
+  opacity: 1;
+}
+
+[data-ink-band] .ink-btn {
+  position: relative;
+  overflow: hidden;
+  appearance: none;
+  border: 1px solid var(--dsw-alias-border-l2, #d5cec0);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 3px 12px;
+  cursor: pointer;
+  will-change: auto;
+  transition:
+    transform var(--ink-t1) var(--ink-ease),
+    border-color var(--ink-t2) var(--ink-ease),
+    background-color var(--ink-t2) var(--ink-ease),
+    box-shadow var(--ink-t2) var(--ink-ease);
+}
+[data-ink-band] .ink-btn:hover {
+  border-color: var(--dsw-alias-border-l3, #c4bba9);
+  background: color-mix(in oklab, var(--dsw-alias-bg-layer-2, #f0ede7) 70%, transparent);
+  box-shadow: 0 0 0 3px
+    color-mix(in oklab, var(--dsw-alias-brand-primary, #4c55c8) 10%, transparent);
+}
+[data-ink-band] .ink-btn:active {
+  transform: scale(0.965);
+}
+[data-ink-band] .ink-btn:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary, #4c55c8);
+  outline-offset: 2px;
+}
+
+/* 签名：一道冷光扫过。真实元素承载，不用 ::after（WAAPI 伪元素支持不一）。 */
+[data-ink-band] .ink-sweep {
+  position: absolute;
+  inset: -1px;
+  background: linear-gradient(
+    100deg,
+    transparent 0%,
+    color-mix(in oklab, var(--dsw-alias-brand-primary, #4c55c8) 62%, transparent) 50%,
+    transparent 100%
+  );
+  opacity: 0;
+  transform: translateX(-100%);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-ink-band],
+  [data-ink-band] .ink-cell,
+  [data-ink-band] .ink-btn,
+  [data-ink-band] .ink-label {
+    transition: opacity var(--ink-t1) linear;
+  }
+  [data-ink-band] .ink-btn:active {
+    transform: none;
+  }
+}
