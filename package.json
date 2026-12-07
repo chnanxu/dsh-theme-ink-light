@@ -9,7 +9,8 @@
     "test": "bun test",
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"scripts/**/*.ts\" \"types/**/*.d.ts\"",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"scripts/**/*.ts\" \"types/**/*.d.ts\"",
-    "check": "bun run typecheck && bun run build && bun run test && bun run format:check"
+    "check": "bun run typecheck && bun run build && bun run test && bun run format:check",
+    "verify:tokens": "sh scripts/extract-theme-css.sh && bun run scripts/verify-tokens.ts .cache/theme-css"
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",
