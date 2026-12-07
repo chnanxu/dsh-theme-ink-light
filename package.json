@@ -4,10 +4,11 @@
   "type": "module",
   "description": "墨光 Ink & Light：DSH 主题插件的源码与构建脚本（发布物在 plugin/）",
   "scripts": {
-    "build": "bun run scripts/build.ts",
+    "build": "bun run scripts/build-shader.ts && bun run scripts/build.ts",
+    "build:shader": "bun run scripts/build-shader.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
-    "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"scripts/**/*.ts\" \"types/**/*.d.ts\"",
+    "format": "prettier --write \"src/**/*.{ts,tsx,css,generated.ts}\" \"scripts/**/*.ts\" \"types/**/*.d.ts\"",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"scripts/**/*.ts\" \"types/**/*.d.ts\"",
     "check": "bun run typecheck && bun run build && bun run test && bun run format:check",
     "verify:tokens": "sh scripts/extract-theme-css.sh && bun run scripts/verify-tokens.ts .cache/theme-css"
@@ -15,7 +16,9 @@
   "devDependencies": {
     "@types/bun": "^1.4.5",
     "@types/react": "^19.3.3",
+    "@vgpu/wgsl": "0.6.0",
     "prettier": "^3.10.2",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vgpu": "0.6.0"
   }
 }
