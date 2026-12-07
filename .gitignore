@@ -1,0 +1,9 @@
+node_modules/
+.DS_Store
+*.log
+/tmp/
+*.tgz
+
+# 验证脚本的临时产物
+tools/*.out
+tools/*.err

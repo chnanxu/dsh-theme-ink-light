@@ -1,0 +1,124 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>probe-pending</title>
+<style>
+  body { margin: 0; background: #121110; color: #EDE8DF; font-family: -apple-system, "PingFang SC", sans-serif; }
+  #src { position: absolute; left: -2400px; top: 0; width: 1200px; height: 900px; }
+  .panel {
+    padding: 18px 20px; border-radius: 14px; border: 1px solid #2A2723;
+    background: linear-gradient(160deg, #1D1B18, #171614);
+    box-shadow: 0 12px 32px rgba(0,0,0,.5);
+  }
+  .panel h2 { margin: 0 0 8px; font-size: 18px; letter-spacing: .01em; }
+  .panel p { margin: 0 0 10px; color: #A39C8F; font-size: 13px; line-height: 1.6; }
+  .row { display: flex; gap: 8px; }
+  .pill { padding: 4px 10px; border-radius: 999px; border: 1px solid #35312B; font-size: 12px; color: #E0664A; }
+  canvas { display: block; width: 1200px; margin: 20px; }
+</style>
+</head>
+<body>
+<div id="src">
+  <div class="panel" id="panel">
+    <h2>把 DOM 拍成像素，再画回屏幕</h2>
+    <p>如果一行内联样式在 foreignObject 里丢失，这张图就会和左边那块完全不同 —— 这是 html-in-canvas 的第一道门。</p>
+    <p id="churn">0</p>
+    <div class="row"><span class="pill">grain 2.5%</span><span class="pill">bloom 12%</span><span class="pill">chromatic 0.6px</span></div>
+  </div>
+</div>
+<canvas id="out" width="1200" height="240"></canvas>
+<script>
+const results = {};
+const panel = document.getElementById('panel');
+
+function serialize(node) {
+  // inline the computed styles we care about, shallowly, to survive foreignObject
+  const clone = node.cloneNode(true);
+  const src = [node, ...node.querySelectorAll('*')];
+  const dst = [clone, ...clone.querySelectorAll('*')];
+  for (let i = 0; i < src.length; i += 1) {
+    const cs = getComputedStyle(src[i]);
+    const keep = ['font-family','font-size','font-weight','line-height','letter-spacing','color',
+      'background','background-image','border','border-radius','box-shadow','padding','margin',
+      'display','gap','align-items','width','height','flex'];
+    let css = '';
+    for (const k of keep) css += `${k}:${cs.getPropertyValue(k)};`;
+    dst[i].setAttribute('style', css);
+  }
+  return new XMLSerializer().serializeToString(clone);
+}
+
+function rasterize(html, w, h, nonce) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" data-n="${nonce}">` +
+    `<foreignObject width="100%" height="100%">` +
+    `<div xmlns="http://www.w3.org/1999/xhtml" style="width:${w}px">${html}</div>` +
+    `</foreignObject></svg>`;
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('foreignObject raster failed'));
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  });
+}
+
+(async () => {
+  try {
+    const rect = panel.getBoundingClientRect();
+    const w = Math.ceil(rect.width), h = Math.ceil(rect.height);
+    const html = serialize(panel);
+    const canvas = document.getElementById('out');
+    const ctx = canvas.getContext('2d');
+
+    // 1. first raster (includes font/stylesheet warm-up cost)
+    let t0 = performance.now();
+    let img = await rasterize(html, w, h);
+    results.firstRasterMs = +(performance.now() - t0).toFixed(1);
+
+    // 2. steady-state raster
+    const runs = 10;
+    let ser = 0;
+    t0 = performance.now();
+    for (let i = 0; i < runs; i += 1) {
+      const s0 = performance.now();
+      document.getElementById('churn').textContent = 'frame ' + i + ' ' + Math.random();
+      const fresh = serialize(panel);
+      ser += performance.now() - s0;
+      img = await rasterize(fresh, w, h, i); // unique nonce: no data-URL cache hit
+    }
+    results.serializeMs = +(ser / runs).toFixed(1);
+    results.uncachedRasterMs = +((performance.now() - t0 - ser) / runs).toFixed(1);
+
+    // 3. draw + a 2D filter pass (grain-ish)
+    t0 = performance.now();
+    for (let i = 0; i < runs; i += 1) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0);
+      ctx.filter = 'contrast(1.04) saturate(1.05)';
+      ctx.drawImage(canvas, 0, 0);
+      ctx.filter = 'none';
+    }
+    results.drawPlusFilterMs = +((performance.now() - t0) / runs).toFixed(1);
+
+    // 4. pixel fidelity probe: does the rasterized text keep its colour?
+    const px = ctx.getImageData(4, 4, 1, 1).data;
+    results.cornerPixel = [px[0], px[1], px[2]];
+
+    // 5. can we read the raster back for a WebGL texture upload?
+    t0 = performance.now();
+    const bmp = await createImageBitmap(canvas);
+    results.imageBitmapMs = +(performance.now() - t0).toFixed(1);
+    results.bitmapSize = [bmp.width, bmp.height];
+    bmp.close && bmp.close();
+
+    results.width = w; results.height = h;
+    results.status = 'ok';
+  } catch (error) {
+    results.status = 'fail';
+    results.error = String(error && error.message || error);
+  }
+  document.title = 'probe:' + JSON.stringify(results);
+})();
+</script>
+</body>
+</html>

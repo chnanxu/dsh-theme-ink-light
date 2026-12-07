@@ -1,0 +1,6 @@
+# dsh-theme-ink-light — profile patch layer.
+# 往 loader 里插入一个普通 entry；浏览器半部由 dsh-client-modules 依据
+# package.json 的 dsh.client 声明自动接上，与随包分发的 ui-* 包同路径。
+- insert:
+    - id: ink-light
+      name: 'dsh-theme-ink-light'

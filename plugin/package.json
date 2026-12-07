@@ -1,0 +1,30 @@
+{
+  "name": "dsh-theme-ink-light",
+  "version": "0.1.0",
+  "private": true,
+  "description": "墨光 Ink & Light — DSH Web GUI 的主题插件：token 层重塑配色，composer 下方一条机械节律状态带。",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-theme"
+      ]
+    }
+  }
+}
