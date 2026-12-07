@@ -267,6 +267,19 @@ window.__ModuleLoader__.load({
 		  --ink-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 		}
 		
+		/* ---------------- 描边：只留柔光，不要发丝线 ----------------
+		   宿主用 --dsw-elevation-stroke: 0 0 0 0.5px 画 0.5px 发丝描边，四个浮层共用。
+		   0.5px 不足一个设备像素时会按边取整，右侧、底部落在整像素上，左侧、顶部被
+		   舍弃，于是卡片看起来「只有右边和下边有线」。这里把描边整层置空，浮层之间
+		   改用 elevation 自带的柔光区分（柔光对称、无整像素取整问题）。
+		   选择器写成 html body / html body *，是为了压过宿主在 body, body * 上逐元素
+		   声明的那一份。 */
+		html body,
+		html body * {
+		  --dsw-elevation-stroke: 0 0 0 0 transparent;
+		  --dsw-elevation-stroke-color: transparent;
+		}
+		
 		/* ---------------- 光学层 T0：颗粒 + 暗角，零 GPU ---------------- */
 		
 		[data-ink-optics] {
