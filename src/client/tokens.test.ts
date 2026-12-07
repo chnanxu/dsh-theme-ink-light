@@ -124,3 +124,57 @@ describe("对比度", () => {
     });
   }
 });
+
+describe("配色的分工", () => {
+  /** 色相饱和度：max-min 通道差，超过这个值就不算「中性」了。 */
+  function chroma(hex: string): number | null {
+    const match = /^#([0-9a-f]{6})$/i.exec(hex);
+    if (match === null) return null;
+    const value = Number.parseInt(match[1] ?? "", 16);
+    const channels = [(value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff];
+    return Math.max(...channels) - Math.min(...channels);
+  }
+
+  // 骨架必须是黑白：底色、层级、结构面、文字、代码块、滚动条都不许带色相。
+  const neutral = [
+    "--dsw-alias-bg-base",
+    "--dsw-alias-bg-layer-1",
+    "--dsw-alias-bg-layer-2",
+    "--dsw-alias-bg-layer-3",
+    "--dsw-alias-label-primary",
+    "--dsw-alias-label-secondary",
+    "--dsw-alias-label-tertiary",
+    "--dsw-specific-sidebar-fill",
+    "--dsw-specific-menu",
+    "--dsw-specific-input-major",
+    "--dsw-specific-bubble",
+    "--dsw-alias-markdown-code-block",
+    "--dsw-alias-markdown-inline-code",
+    "--dsw-alias-scrollbar-bg-l1",
+    "--dsw-alias-scrollbar-hover-l1",
+  ] as const;
+
+  test("骨架面全部是中性色（通道差 ≤ 6）", () => {
+    for (const name of neutral) {
+      const token = TOKENS[name];
+      for (const value of [token.light, token.dark]) {
+        const value2 = chroma(value);
+        expect({ name, value, neutral: value2 !== null && value2 <= 6 }).toEqual({
+          name,
+          value,
+          neutral: true,
+        });
+      }
+    }
+  });
+
+  test("主题色只出现在信号位上", () => {
+    const tinted = pairs
+      .filter(([, token]) => [token.light, token.dark].some((value) => (chroma(value) ?? 0) > 6))
+      .map(([name]) => name);
+
+    for (const name of tinted) {
+      expect(/brand-primary|state-|nav-item-active|bg-overlay/.test(name)).toBe(true);
+    }
+  });
+});
