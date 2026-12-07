@@ -82,19 +82,19 @@ fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
 	// 4 边缘光：上沿一圈更亮的冷光，让表面浮起来。
 	let rim = smoothstep(0.55, 1.0, 1.0 - uv.y) * 0.35 * (0.35 + 0.65 * focus);
 
-	let shape = smoothstep(0.18, 0.92, body) * (0.50 + 0.40 * focus);
-	let intensity = clamp(shape + halo * 0.85 + ripple + rim, 0.0, 1.0);
+	let shape = smoothstep(0.14, 0.86, body) * (0.62 + 0.38 * focus);
+	let intensity = clamp(shape + halo + ripple + rim, 0.0, 1.0);
 
 	let accent = params.accent.rgb;
-	let tint = mix(vec3f(0.52, 0.62, 0.92), accent, 0.5);
+	let tint = mix(vec3f(0.62, 0.70, 1.00), accent, 0.45);
 
 	if (darkness < 0.5) {
 		// 亮色：一层极淡的墨，靠 multiply 压深。输出仍按 premultiplied 约定。
-		let ink = intensity * 0.22;
+		let ink = intensity * 0.16;
 		return vec4f(mix(vec3f(1.0), vec3f(0.55, 0.62, 0.78), ink) * ink, ink);
 	}
 
 	// 暗色：加法光。premultiplied 输出，alpha 与亮度同源。
-	let alpha = intensity * 0.26;
+	let alpha = intensity * 0.42;
 	return vec4f(tint * alpha, alpha);
 }

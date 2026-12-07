@@ -45,6 +45,28 @@ function chipText(adapter: AdapterState): string {
   }
 }
 
+type ShaderState = "on" | "missing" | "error" | "off";
+
+/** data-ink-shader 由光学层写入：on 已挂载、missing 找不到输入框、error 起不来。 */
+function readShaderState(): ShaderState {
+  const value = document.documentElement.dataset.inkShader;
+  if (value === "on" || value === "missing" || value === "error") return value;
+  return "off";
+}
+
+function shaderLabel(state: ShaderState): string {
+  switch (state) {
+    case "on":
+      return "✓";
+    case "missing":
+      return "无表面";
+    case "error":
+      return "✗";
+    default:
+      return "…";
+  }
+}
+
 function chipState(adapter: AdapterState): "yes" | "no" | "idle" {
   if (adapter === "ok") return "yes";
   if (adapter === "none") return "no";
@@ -54,6 +76,7 @@ function chipState(adapter: AdapterState): "yes" | "no" | "idle" {
 export function InkBand() {
   const [pulsing, setPulsing] = React.useState(false);
   const [adapter, setAdapter] = React.useState<AdapterState>("checking");
+  const [shader, setShader] = React.useState<ShaderState>("off");
   const buttonRef = React.useRef<HTMLButtonElement | null>(null);
 
   // 只探一次；卸载后不再写状态，也不留计时器。
@@ -71,6 +94,16 @@ export function InkBand() {
       alive = false;
     };
   }, []);
+
+  // 光学层是异步挂载的：每秒读一次宿主标记，直到拿到确定结果就停。
+  React.useEffect(() => {
+    if (shader === "on" || shader === "missing" || shader === "error") return;
+    const timer = window.setInterval(() => {
+      const next = readShaderState();
+      if (next !== "off") setShader(next);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [shader]);
 
   // 阶梯点亮是瞬态，自己走回静息。
   React.useEffect(() => {
@@ -142,6 +175,13 @@ export function InkBand() {
         title="navigator.gpu.requestAdapter()"
       >
         {chipText(adapter)}
+      </span>
+      <span
+        className="ink-chip"
+        data-state={shader === "on" ? "yes" : shader === "error" ? "no" : "idle"}
+        title="输入框光学层：documentElement.dataset.inkShader"
+      >
+        光 {shaderLabel(shader)}
       </span>
       <span className="ink-grow" />
       <button ref={buttonRef} type="button" className="ink-btn" onClick={startPulse}>

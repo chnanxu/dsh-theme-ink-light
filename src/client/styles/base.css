@@ -238,37 +238,22 @@ body[data-ds-dark-theme] [data-ink-band] {
 }
 
 /* ---------------- 输入框光学层：vgpu 跑的 canvas ----------------
-   作为 composer 的第一个子节点插入，绝对定位后画在表面背景之上、文本之下，
-   因此不遮挡任何可读内容，也不参与命中测试。暗色用加法光，亮色用正常混合的淡墨。 */
+   挂在 body 上、固定定位对齐 composer 的外接矩形，只画光/墨，不吃点击也不
+   参与布局。放在视口层是因为宿主表面自带层叠上下文与不透明底色，塞进去的
+   光会被盖住或裁掉。 */
 [data-ink-composer-canvas] {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  border-radius: inherit;
+  position: fixed;
+  z-index: 45;
   pointer-events: none;
-  opacity: 0;
-  animation: ink-canvas-in var(--ink-t4) var(--ink-ease-out) forwards;
+  border-radius: inherit;
+  contain: strict;
 }
 
 body[data-ds-dark-theme] [data-ink-composer-canvas] {
   mix-blend-mode: plus-lighter;
 }
 
-[data-ink-composer-canvas][data-static] {
-  animation: none;
-  opacity: 1;
-}
-
-@keyframes ink-canvas-in {
-  to {
-    opacity: 1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  [data-ink-composer-canvas] {
-    animation: none;
-    opacity: 1;
-  }
+body:not([data-ds-dark-theme]) [data-ink-composer-canvas] {
+  mix-blend-mode: multiply;
+  opacity: 0.55;
 }

@@ -51,14 +51,16 @@ function findComposerSurface(): HTMLElement | null {
   if (!field) return null;
 
   let node: HTMLElement | null = field;
-  for (let depth = 0; depth < 5 && node; depth += 1) {
+  for (let depth = 0; depth < 7 && node; depth += 1) {
     const style = getComputedStyle(node);
     const radius = Number.parseFloat(style.borderTopLeftRadius);
     const rect = node.getBoundingClientRect();
-    if (radius >= 8 && rect.height >= 32 && rect.width >= 180) return node;
+    if (radius >= 6 && rect.height >= 28 && rect.width >= 160) return node;
     node = node.parentElement;
   }
-  return null;
+
+  // 圆角祖先找不到时退到输入区本身：宁可光斑小一圈，也不要整层缺席。
+  return field;
 }
 
 function prefersReducedMotion(): boolean {
@@ -88,15 +90,28 @@ function buildUniforms(host: HTMLElement, state: LiveState, seconds: number) {
   };
 }
 
+/** 把固定定位的画布对齐到表面矩形；位置在每帧与尺寸变化时同步。 */
+function syncGeometry(canvas: HTMLCanvasElement, host: HTMLElement): void {
+  const rect = host.getBoundingClientRect();
+  const style = canvas.style;
+  style.width = `${Math.max(rect.width, 1)}px`;
+  style.height = `${Math.max(rect.height, 1)}px`;
+  style.left = `${rect.left}px`;
+  style.top = `${rect.top}px`;
+}
+
+/**
+ * 光学层画在视口层而不是表面内部：宿主表面通常是 isolate 的层叠上下文，
+ * 里面还有自己带底色的子节点，塞进去的光很容易被盖住或裁掉。挂在 body 上
+ * 用 pointer-events: none 盖住同一块矩形，既不会被遮住，也不吃任何点击。
+ */
 async function attach(host: HTMLElement): Promise<Disposable> {
   const canvas = document.createElement("canvas");
   canvas.setAttribute(CANVAS_ATTR, "");
 
-  const restorePosition = host.style.position;
-  const restoreIsolation = host.style.isolation;
-  if (getComputedStyle(host).position === "static") host.style.position = "relative";
-  host.style.isolation = "isolate";
-  host.insertBefore(canvas, host.firstChild);
+  canvas.style.borderRadius = getComputedStyle(host).borderRadius || "inherit";
+  document.body.appendChild(canvas);
+  syncGeometry(canvas, host);
 
   const res: Resources = { gpu: null, target: null, shader: null, loop: null };
   const state: LiveState = {
@@ -126,6 +141,7 @@ async function attach(host: HTMLElement): Promise<Disposable> {
         const now = performance.now();
         stepState(state, (now - lastTick) / 1000);
         lastTick = now;
+        syncGeometry(canvas, host);
         shader.set({ params: buildUniforms(host, state, now / 1000) });
         f.pass(target, shader);
       },
@@ -141,8 +157,6 @@ async function attach(host: HTMLElement): Promise<Disposable> {
     res.gpu?.dispose();
     res.gpu = null;
     canvas.remove();
-    host.style.position = restorePosition;
-    host.style.isolation = restoreIsolation;
   };
 
   try {
@@ -162,8 +176,10 @@ async function attach(host: HTMLElement): Promise<Disposable> {
     });
     res.shader = shader;
     await shader.compile(target);
+    document.documentElement.dataset.inkShader = "on";
 
     resizeObserver = new ResizeObserver(() => {
+      syncGeometry(canvas, host);
       shader.set({ params: buildUniforms(host, state, performance.now() / 1000) });
     });
     resizeObserver.observe(host);
@@ -256,6 +272,8 @@ export function installComposerSurface(): Disposable {
     if (!host) {
       if (performance.now() - startedAt < ATTACH_GIVE_UP_MS) {
         timer = window.setTimeout(attempt, ATTACH_RETRY_MS);
+      } else {
+        document.documentElement.dataset.inkShader = "missing";
       }
       return;
     }
@@ -265,6 +283,7 @@ export function installComposerSurface(): Disposable {
         else teardown = dispose;
       },
       (error: unknown) => {
+        document.documentElement.dataset.inkShader = "error";
         console.warn("[ink-light] 输入框光学层未启用，仅保留 DOM 层：", error);
       },
     );
