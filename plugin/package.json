@@ -2,7 +2,7 @@
   "name": "dsh-theme-ink-light",
   "version": "0.1.0",
   "private": true,
-  "description": "墨光 Ink & Light — DSH Web GUI 的主题插件：token 层重塑配色，composer 下方一条机械节律状态带。",
+  "description": "墨光 Ink & Light — DeepSeek Harness Web 主题插件：玻璃与光 × 纸与墨，另有渲染层自检条与光学叠层。",
   "type": "module",
   "main": "index.js",
   "exports": {
@@ -15,6 +15,23 @@
     "client.js",
     "cordis.patch.yml"
   ],
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "dsh-theme",
+    "theme",
+    "deepseek-harness"
+  ],
+  "author": "chnanxu",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chnanxu/dsh-theme-ink-light.git"
+  },
+  "homepage": "https://github.com/chnanxu/dsh-theme-ink-light#readme",
+  "bugs": {
+    "url": "https://github.com/chnanxu/dsh-theme-ink-light/issues"
+  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
