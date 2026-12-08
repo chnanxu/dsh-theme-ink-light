@@ -3,12 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import {
-  COMPOSER_SKINS,
-  SEASON_SKINS,
-  composerGlassFill,
-  tokenTableFor,
-} from "../src/client/tokens";
+import { composerPropertiesFor, tokenTableFor } from "../src/client/tokens";
 import { SEASONS, type Season } from "../src/client/season";
 import { withChrome } from "./chrome.mjs";
 
@@ -74,13 +69,12 @@ const choices: Array<{ season: Season; dark: boolean; line: string; detail: stri
 
 function variables(season: Season, dark: boolean) {
   const scheme = dark ? "dark" : "light";
-  const palette = COMPOSER_SKINS[season][scheme];
-  return (
-    Object.entries(tokenTableFor(season))
-      .map(([name, value]) => `${name}:${value[scheme]}`)
-      .join(";") +
-    `;--siji-composer-fill:${palette.fill};--siji-composer-edge:${palette.edge};--siji-composer-focus:${SEASON_SKINS[season][scheme].brand};--siji-composer-glass:${composerGlassFill(season, dark)};--siji-composer-blur:${dark ? 20 : 18}px;--siji-composer-saturate:${dark ? 1.16 : 1.12}`
-  );
+  return [
+    ...Object.entries(tokenTableFor(season)).map(([name, value]) => [name, value[scheme]]),
+    ...Object.entries(composerPropertiesFor(season, dark)),
+  ]
+    .map(([name, value]) => `${name}:${value}`)
+    .join(";");
 }
 
 const gauge =

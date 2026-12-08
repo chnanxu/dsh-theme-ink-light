@@ -9,19 +9,19 @@ bun install --frozen-lockfile
 bun run package
 ```
 
-输出 `dist/dsh-theme-siji-0.1.0.tgz`。修改版本时更新根目录和 `plugin/package.json`，再重新打包。包只包含运行入口、profile patch、兼容清单、README、许可证与市场图片。
+输出 `dist/dsh-theme-siji-0.1.1.tgz`。修改版本时更新根目录和 `plugin/package.json`，再重新打包。包只包含运行入口、profile patch、兼容清单、README、许可证与市场图片。
 
 用独立 profile 验证安装，不在日常 profile 中试包：
 
 ```sh
-dsh plugin --profile siji-release-check add /absolute/path/to/dist/dsh-theme-siji-0.1.0.tgz
+dsh plugin --profile siji-release-check add /absolute/path/to/dist/dsh-theme-siji-0.1.1.tgz
 dsh --profile siji-release-check --dump-config
 ```
 
 根目录已声明 `dsh.bundle`，也可以从 GitHub 安装。npm 发布是可选步骤，需由发布者执行：
 
 ```sh
-npm publish dist/dsh-theme-siji-0.1.0.tgz --access public
+npm publish dist/dsh-theme-siji-0.1.1.tgz --access public
 ```
 
 如果使用 GitHub Release 安装包，附件使用固定标签与版本化文件名，或为 latest 链接提供固定文件名。避免在 `releases/latest/download/` 后放随版本改变的文件名。

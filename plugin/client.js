@@ -9818,6 +9818,47 @@ fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
 // src/client/tokens.ts
 var TOKEN_SOURCE = "siji";
 var pair = (light, dark) => ({ light, dark });
+var shared = (value) => pair(value, value);
+var SURFACE_ALIASES = {
+  "--dsw-alias-bg-module-platform": "--dsw-alias-bg-layer-2",
+  "--dsw-alias-bg-multi-select": "--dsw-specific-sidebar-nav-item-active",
+  "--dsw-alias-border-selected": "--dsw-alias-label-tertiary",
+  "--dsw-alias-brand-text": "--dsw-alias-brand-primary",
+  "--dsw-alias-brand-primary-new-colorprimary-new-color": "--dsw-alias-brand-primary",
+  "--dsw-alias-button-elevated-fill": "--dsw-alias-bg-layer-1",
+  "--dsw-alias-button-floating-fill": "--dsw-alias-bg-layer-1",
+  "--dsw-alias-button-floating-hover": "--dsw-alias-bg-layer-2",
+  "--dsw-alias-button-ghost-active-border": "--dsw-alias-label-tertiary",
+  "--dsw-alias-button-ghost-active-fill": "--dsw-specific-sidebar-nav-item-active",
+  "--dsw-alias-button-ghost-active-hover": "--dsw-alias-bg-layer-3",
+  "--dsw-alias-button-primary-dimmed": "--dsw-alias-bg-layer-3",
+  "--dsw-alias-button-primary-fill": "--dsw-alias-brand-primary",
+  "--dsw-alias-button-info-fill": "--dsw-alias-brand-primary",
+  "--dsw-alias-card-fill": "--dsw-alias-bg-layer-1",
+  "--dsw-alias-card-fill-hover": "--dsw-alias-bg-layer-2",
+  "--dsw-alias-interactive-bg-hover-solid": "--dsw-alias-bg-layer-2",
+  "--dsw-alias-label-caption": "--dsw-alias-label-tertiary",
+  "--dsw-alias-label-primary-bluish": "--dsw-alias-label-primary",
+  "--dsw-alias-label-primary-dimmed": "--dsw-alias-label-primary",
+  "--dsw-alias-menu-icon": "--dsw-alias-label-secondary",
+  "--dsw-alias-link": "--dsw-alias-brand-primary",
+  "--dsw-alias-state-business-primary": "--dsw-alias-brand-primary",
+  "--dsw-alias-state-business-tertiary": "--dsw-specific-sidebar-nav-item-active",
+  "--dsw-alias-trajectory-accent": "--dsw-alias-brand-primary",
+  "--dsw-alias-markdown-citation": "--dsw-alias-bg-layer-2",
+  "--dsw-alias-markdown-code-block-banner": "--dsw-alias-markdown-code-block",
+  "--dsw-alias-markdown-code-segment-selected": "--dsw-alias-bg-layer-1",
+  "--dsw-alias-markdown-code-segment-unselected": "--dsw-alias-bg-layer-2",
+  "--dsw-alias-markdown-placeholder": "--dsw-alias-bg-layer-2",
+  "--dsw-alias-markdown-tag": "--dsw-alias-bg-layer-2",
+  "--dsw-alias-menu-group-header-fill": "--dsw-alias-bg-layer-1",
+  "--dsw-specific-selector": "--dsw-alias-bg-layer-2",
+  "--dsw-specific-tip": "--dsw-alias-bg-layer-2",
+  "--dsw-specific-login-input": "--dsw-alias-bg-layer-1",
+  "--dsw-specific-bubble-highlight": "--dsw-specific-sidebar-nav-item-active",
+  "--dsw-specific-sidebar-right-flash": "--dsw-alias-brand-primary"
+};
+var CONTROL_TOKENS = Object.fromEntries(Object.entries(SURFACE_ALIASES).map(([name, target]) => [name, shared(`var(${target})`)]));
 var SPRING = {
   light: {
     base: "#F4F3EC",
@@ -9966,6 +10007,18 @@ function composerGlassFill(season, dark) {
   const skin = COMPOSER_SKINS[season][dark ? "dark" : "light"];
   return inked(skin.fill, skin.opacity);
 }
+function composerPropertiesFor(season, dark) {
+  const scheme = dark ? "dark" : "light";
+  const skin = COMPOSER_SKINS[season][scheme];
+  return {
+    "--siji-composer-fill": skin.fill,
+    "--siji-composer-glass": composerGlassFill(season, dark),
+    "--siji-composer-edge": skin.edge,
+    "--siji-composer-focus": SEASON_SKINS[season][scheme].brand,
+    "--siji-composer-blur": dark ? "20px" : "18px",
+    "--siji-composer-saturate": dark ? "1.16" : "1.12"
+  };
+}
 var hairline = (alpha) => pair(`rgba(0, 0, 0, ${alpha})`, `rgba(255, 255, 255, ${alpha})`);
 var STATE = {
   success: pair("#2F7A62", "#63AB8F"),
@@ -9987,7 +10040,7 @@ function tokenTable(skin) {
     "--dsw-alias-bg-layer-1": pair(light.layer1, dark.layer1),
     "--dsw-alias-bg-layer-2": pair(light.layer2, dark.layer2),
     "--dsw-alias-bg-layer-3": pair(light.layer3, dark.layer3),
-    "--dsw-alias-bg-overlay": pair(inked(light.text, 0.18), "rgba(0, 0, 0, 0.56)"),
+    "--dsw-alias-bg-overlay": pair(light.layer3, dark.layer3),
     "--dsw-alias-border-l1": hairline(0.05),
     "--dsw-alias-border-l2": hairline(0.08),
     "--dsw-alias-border-l3": hairline(0.11),
@@ -9996,22 +10049,44 @@ function tokenTable(skin) {
     "--dsw-alias-label-secondary": pair(light.secondary, dark.secondary),
     "--dsw-alias-label-tertiary": pair(light.tertiary, dark.tertiary),
     "--dsw-alias-brand-primary": pair(light.brand, dark.brand),
+    "--dsw-alias-brand-primary-invert": pair(light.text, dark.text),
+    "--dsw-alias-label-primary-foreground": pair(light.layer1, dark.base),
+    "--dsw-alias-label-primary-inverted": pair(light.layer1, dark.base),
+    "--dsw-alias-label-on-color": pair(light.layer1, dark.base),
+    "--dsw-alias-button-contrast-fill": pair(light.secondary, dark.text),
+    "--dsw-alias-button-primary-hover": pair(`color-mix(in srgb, ${light.brand} 86%, ${light.text})`, `color-mix(in srgb, ${dark.brand} 86%, ${dark.text})`),
+    "--dsw-alias-button-info-hover": shared("var(--dsw-alias-button-primary-hover)"),
+    "--dsw-alias-interactive-bg-hover": pair(inked(light.text, 0.05), inked(dark.text, 0.07)),
+    "--dsw-alias-interactive-bg-active": pair(inked(light.brand, 0.12), inked(dark.brand, 0.16)),
+    "--dsw-alias-interactive-bg-hover-accent": pair(inked(light.brand, 0.09), inked(dark.brand, 0.12)),
+    "--dsw-alias-bg-skeleton": pair(inked(light.text, 0.04), inked(dark.text, 0.08)),
     "--dsw-alias-state-success-primary": STATE.success,
     "--dsw-alias-state-warn-primary": STATE.warn,
     "--dsw-alias-state-error-primary": STATE.error,
     "--dsw-alias-state-idle-primary": STATE.idle,
     "--dsw-specific-sidebar-fill": pair(light.layer2, dark.base),
     "--dsw-specific-sidebar-nav-item-active": pair(light.active, dark.active),
-    "--dsw-specific-sidebar-nav-item-active-accent": pair(light.brand, dark.brand),
+    "--dsw-specific-sidebar-nav-item-active-accent": pair(light.active, dark.active),
     "--dsw-specific-menu": pair(light.layer1, dark.layer2),
     "--dsw-specific-input-major": pair(light.input, dark.input),
     "--dsw-specific-bubble": pair(light.bubble, dark.bubble),
+    "--dsw-menu-surface-fill": pair(inked(light.layer1, 0.92), inked(dark.layer2, 0.92)),
+    "--dsw-specific-sidebar-tint": pair(inked(light.layer2, 0.94), inked(dark.base, 0.94)),
+    "--dsw-specific-sidebar-wash-top": pair(inked(light.brand, 0.03), inked(dark.brand, 0.03)),
+    "--dsw-specific-sidebar-wash-top-clear": pair(inked(light.brand, 0), inked(dark.brand, 0)),
+    "--dsw-specific-sidebar-wash-bottom": pair(inked(light.brand, 0.02), inked(dark.brand, 0.02)),
+    "--dsw-specific-sidebar-wash-bottom-clear": pair(inked(light.brand, 0), inked(dark.brand, 0)),
+    "--dsw-specific-sidebar-glass-fill": pair(inked(light.layer1, 0.72), inked(dark.layer2, 0.72)),
+    "--dsw-specific-sidebar-glass-hover": pair(inked(light.layer3, 0.78), inked(dark.layer3, 0.78)),
+    "--dsw-specific-sidebar-glass-collapsed-fill": shared("transparent"),
+    "--dsw-specific-sidebar-glass-collapsed-hover": shared("var(--dsw-alias-interactive-bg-hover)"),
     "--dsw-alias-markdown-code-block": pair(light.layer2, dark.layer1),
     "--dsw-alias-markdown-inline-code": pair(light.layer3, dark.layer3),
     "--dsw-alias-scrollbar-bg-l1": pair(inked(light.text, 0.22), inked(dark.text, 0.28)),
     "--dsw-alias-scrollbar-bg-l2": pair(inked(light.text, 0.22), inked(dark.text, 0.28)),
     "--dsw-alias-scrollbar-hover-l1": pair(inked(light.text, 0.34), inked(dark.text, 0.42)),
     "--dsw-alias-scrollbar-hover-l2": pair(inked(light.text, 0.34), inked(dark.text, 0.42)),
+    ...CONTROL_TOKENS,
     ...SHADOW
   };
 }
@@ -10202,7 +10277,7 @@ function findWorldHosts() {
       continue;
     const seat = card.closest("[data-composer-seat]") ?? content;
     const scroll = content.querySelector("[data-conversation-scroll]") ?? content;
-    return { content, scroll, seat, card, fallback: seat === content };
+    return { content, scroll, seat, card };
   }
   return null;
 }
@@ -10256,15 +10331,16 @@ function createWorld(state) {
     shader: null,
     sync: () => {
       const hosts = world.hosts;
-      if (!hosts || !hosts.content.isConnected || !hosts.seat.isConnected)
+      if (!hosts || !hosts.content.isConnected || !hosts.scroll.isConnected || !hosts.seat.isConnected)
         return false;
       const scrollRect = hosts.scroll.getBoundingClientRect();
+      const contentRect = hosts.content.getBoundingClientRect();
       const seatRect = hosts.seat.getBoundingClientRect();
       const cardRect = hosts.card.getBoundingClientRect();
       const viewportLeft = scrollRect.left + hosts.scroll.clientLeft;
       const viewportTop = scrollRect.top + hosts.scroll.clientTop;
-      const left = Math.round(viewportLeft - seatRect.left);
-      const top = Math.round(viewportTop - seatRect.top);
+      const left = Math.round(viewportLeft - contentRect.left - hosts.content.clientLeft);
+      const top = Math.round(viewportTop - contentRect.top - hosts.content.clientTop);
       const width = hosts.scroll.clientWidth;
       const height = hosts.scroll.clientHeight;
       if (width < 80 || height < 80)
@@ -10310,16 +10386,22 @@ function createWorld(state) {
 }
 function isolate(element) {
   const computed = getComputedStyle(element);
+  const previous = element.style.getPropertyValue("isolation");
+  const priority = element.style.getPropertyPriority("isolation");
   const changedIsolation = computed.isolation !== "isolate";
   if (changedIsolation)
     element.style.isolation = "isolate";
   return () => {
-    if (changedIsolation)
-      element.style.isolation = "";
+    if (changedIsolation && element.style.isolation === "isolate") {
+      if (previous)
+        element.style.setProperty("isolation", previous, priority);
+      else
+        element.style.removeProperty("isolation");
+    }
   };
 }
 function mountWorld(world, hosts) {
-  const host = hosts.fallback ? hosts.content : hosts.seat;
+  const host = hosts.content;
   world.restyle?.();
   world.restyle = isolate(host);
   host.appendChild(world.weather);
@@ -10402,12 +10484,7 @@ function installSeasonSurfaces(onThemeChange) {
       if (world.drawable)
         composer.mount(hosts.card, refresh);
       resize?.disconnect();
-      resize = new ResizeObserver(() => {
-        if (!world.hosts)
-          return;
-        if (world.sync() && reduced)
-          drawStatic();
-      });
+      resize = new ResizeObserver(schedule);
       resize.observe(hosts.content);
       resize.observe(hosts.scroll);
       resize.observe(hosts.seat);
@@ -10436,7 +10513,7 @@ function installSeasonSurfaces(onThemeChange) {
         attachHosts(null);
       return false;
     }
-    const same = world.hosts !== null && world.hosts.content === hosts.content && world.hosts.seat === hosts.seat && world.hosts.card === hosts.card && (!world.drawable || world.canvas.isConnected && composer.canvas.parentElement === hosts.card);
+    const same = world.hosts !== null && world.hosts.content === hosts.content && world.hosts.scroll === hosts.scroll && world.hosts.seat === hosts.seat && world.hosts.card === hosts.card && world.weather.parentElement === hosts.content && (!world.drawable || world.canvas.parentElement === hosts.content && composer.canvas.parentElement === hosts.card);
     if (same) {
       if (world.sync() && reduced)
         drawStatic();
@@ -10463,13 +10540,17 @@ function installSeasonSurfaces(onThemeChange) {
         for (const node of record.addedNodes) {
           if (node === world.canvas || node === world.weather || node === composer.canvas)
             continue;
-          if (node instanceof Element && (node.matches("[data-conversation-content], [data-composer-card], [data-composer-seat]") || node.querySelector("[data-conversation-content], [data-composer-card]"))) {
+          if (node instanceof Element && (node.matches("[data-conversation-content], [data-conversation-scroll], [data-composer-card], [data-composer-seat]") || node.querySelector("[data-conversation-content], [data-composer-card]"))) {
             schedule();
             return;
           }
         }
         for (const node of record.removedNodes) {
-          if (node instanceof Element && (node === world.hosts?.content || node === world.hosts?.seat || node === world.hosts?.card || node.querySelector?.("[data-composer-card]"))) {
+          if (node === world.canvas || node === world.weather || node === composer.canvas) {
+            schedule();
+            return;
+          }
+          if (node instanceof Element && (node === world.hosts?.content || node === world.hosts?.seat || node === world.hosts?.scroll || node === world.hosts?.card || node.querySelector?.("[data-composer-card]"))) {
             schedule();
             return;
           }
@@ -10697,17 +10778,17 @@ html body * {
   inset: 0;
   opacity: 0.5;
   background:
-    radial-gradient(120% 90% at 50% 0%, transparent 62%, rgba(0, 0, 0, 0.03) 100%),
-    radial-gradient(90% 60% at 50% 100%, rgba(0, 0, 0, 0.035), transparent 64%);
+    radial-gradient(120% 90% at 50% 0%, transparent 62%, rgba(0, 0, 0, 0.02) 100%),
+    radial-gradient(90% 60% at 50% 100%, rgba(0, 0, 0, 0.02), transparent 64%);
 }
 body[data-ds-dark-theme] [data-siji-optics] .siji-grain {
-  opacity: 0.04;
+  opacity: 0.022;
 }
 body[data-ds-dark-theme] [data-siji-optics] .siji-vignette {
   background:
-    radial-gradient(120% 90% at 50% 0%, transparent 54%, rgba(0, 0, 0, 0.32) 100%),
-    radial-gradient(90% 60% at 50% 100%, rgba(123, 166, 222, 0.045), transparent 62%);
-  opacity: 0.85;
+    radial-gradient(120% 90% at 50% 0%, transparent 62%, rgba(0, 0, 0, 0.06) 100%),
+    radial-gradient(90% 60% at 50% 100%, rgba(0, 0, 0, 0.035), transparent 64%);
+  opacity: 0.5;
 }
 @media (prefers-reduced-transparency: reduce) {
   [data-siji-optics] .siji-vignette {
@@ -10734,6 +10815,7 @@ body[data-ds-dark-theme] [data-siji-optics] .siji-vignette {
 }
 
 [data-siji-band] {
+  --siji-band-brand: var(--dsw-alias-brand-primary, #4f7355);
   position: relative;
   box-sizing: border-box;
   display: flex;
@@ -10744,19 +10826,6 @@ body[data-ds-dark-theme] [data-siji-optics] .siji-vignette {
   height: 28px;
   user-select: none;
 }
-[data-siji-band][data-season="spring"] {
-  --siji-band-brand: #4f7355;
-}
-[data-siji-band][data-season="summer"] {
-  --siji-band-brand: #2f6b6e;
-}
-[data-siji-band][data-season="autumn"] {
-  --siji-band-brand: #96562f;
-}
-[data-siji-band][data-season="winter"] {
-  --siji-band-brand: #4c6b85;
-}
-
 [data-siji-band] .siji-band__trigger {
   display: inline-grid;
   place-items: center;
@@ -11006,9 +11075,8 @@ body[data-ds-dark-theme] [data-siji-band] .siji-band__menu {
 }
 
 /* ---------------- 气象层：vgpu 画布 ----------------
-   整个会话列只有一张画布，挂在 [data-composer-seat] 内、z-index:-1。seat 加上
-   isolation 后，负 z-index 子元素绘制在 seat 实色底之上、输入框内容之下：天气
-   从页顶连续落到输入框四周，seat 顶沿不再出现硬切边。画布的位置与尺寸由 JS 按
+   整个会话列只有一张画布，挂在 content 的独立底层，与 scroll / sticky seat
+   平行，不参与二者的滚动尺寸和合成层。画布的位置与尺寸由 JS 按
    [data-conversation-scroll] 的 client 视口写入，排除滚动条与外边距；这里只固定
    它不参与布局与命中。
    混合用 normal：亮部与焦散需要提亮，multiply 会把它们吃掉，plus-lighter 在
@@ -11063,7 +11131,7 @@ body:not([data-ds-dark-theme]) [data-siji-weather] {
 }
 
 /* seat 透出底下滚过的会话；玻璃的着色与模糊由输入卡自身完成。 */
-:where([data-composer-seat], [data-conversation-content]) {
+:where([data-conversation-content]) {
   position: relative;
 }
 
@@ -11132,6 +11200,14 @@ body:not([data-ds-dark-theme]) [data-siji-weather] {
   position: relative;
   display: inline-flex;
   flex: 0 1 auto;
+  min-width: 0;
+}
+
+/* 百分比外层也是一格；inline span 的基线会额外撑高 3px，使统计到达时顶动输入卡。
+   slot 的 display:contents 归宿主管理，不能改成 flex。 */
+[data-composer-dock] > :not([data-slot]) {
+  display: inline-flex;
+  align-items: center;
   min-width: 0;
 }
 
@@ -11338,13 +11414,10 @@ body[data-ds-dark-theme] [data-siji-weather][data-season="winter"] {
 // src/client/styles.ts
 var STYLE_ID = "siji-style";
 var styleText = base_default + SEASON_ORDER.map((season) => ["light", "dark"].map((scheme) => {
-  const skin = COMPOSER_SKINS[season][scheme];
   const selector = scheme === "dark" ? "body[data-ds-dark-theme]" : "body";
   return `:root[data-siji-season="${season}"] ${selector} {
-          --siji-composer-fill: ${skin.fill};
-          --siji-composer-glass: ${composerGlassFill(season, scheme === "dark")};
-          --siji-composer-edge: ${skin.edge};
-          --siji-composer-focus: ${SEASON_SKINS[season][scheme].brand};
+          ${Object.entries(composerPropertiesFor(season, scheme === "dark")).map(([name, value]) => `${name}: ${value};`).join(`
+`)}
         }`;
 }).join(`
 `)).join(`

@@ -8,7 +8,7 @@
 
 import baseCss from "./styles/base.css";
 import { SEASON_ORDER } from "./season";
-import { COMPOSER_SKINS, SEASON_SKINS, composerGlassFill } from "./tokens";
+import { composerPropertiesFor } from "./tokens";
 import type { Disposable } from "./types";
 
 export const STYLE_ID = "siji-style";
@@ -18,13 +18,11 @@ export const styleText =
   SEASON_ORDER.map((season) =>
     (["light", "dark"] as const)
       .map((scheme) => {
-        const skin = COMPOSER_SKINS[season][scheme];
         const selector = scheme === "dark" ? "body[data-ds-dark-theme]" : "body";
         return `:root[data-siji-season="${season}"] ${selector} {
-          --siji-composer-fill: ${skin.fill};
-          --siji-composer-glass: ${composerGlassFill(season, scheme === "dark")};
-          --siji-composer-edge: ${skin.edge};
-          --siji-composer-focus: ${SEASON_SKINS[season][scheme].brand};
+          ${Object.entries(composerPropertiesFor(season, scheme === "dark"))
+            .map(([name, value]) => `${name}: ${value};`)
+            .join("\n")}
         }`;
       })
       .join("\n"),

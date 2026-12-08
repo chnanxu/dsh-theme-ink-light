@@ -190,6 +190,25 @@ async function main() {
       scrollHeight: scroll.scrollHeight,
       viewportHeight: scroll.clientHeight,
     });
+
+    // hero.frame 可重建 scroll body，但保留 content、seat 与编辑器。
+    // 只比较这三个节点会继续测量已经脱离 DOM 的旧滚动容器。
+    const replacement = document.createElement("div");
+    replacement.dataset.conversationScroll = "";
+    replacement.append(...scroll.childNodes);
+    scroll.replaceWith(replacement);
+    phaseShell.style.height = "360px";
+    await frames(12);
+    const weather = phaseShell.querySelector<HTMLElement>("[data-siji-weather]")!;
+    assert(
+      Math.abs(weather.getBoundingClientRect().height - replacement.clientHeight) < 1,
+      "首次发送重建滚动容器后，天气仍使用旧视口几何",
+    );
+    assert(
+      Math.abs(weather.getBoundingClientRect().top - replacement.getBoundingClientRect().top) < 1,
+      "首次发送重建滚动容器后，天气没有对齐新视口",
+    );
+    window.__scrollRegression.results.push({ case: "first submission scroll replacement" });
   } finally {
     disposePhase();
     phaseShell.remove();
@@ -216,6 +235,14 @@ async function main() {
       await frames();
     }
     const mounted = measure();
+    assert(
+      shell.querySelector("[data-siji-world-canvas]")?.parentElement === elements().content,
+      "世界画布没有独立于滚动容器与输入座",
+    );
+    assert(
+      !elements().seat.style.position && !elements().seat.style.isolation,
+      "天气层修改了输入座布局",
+    );
     const samples = await pinnedSamples();
     const end = samples.at(-1)!;
     const report = {
@@ -350,7 +377,7 @@ async function main() {
       );
       setSeasonMode("summer");
       assert(
-        elements().seat.querySelector<HTMLElement>("[data-siji-weather]")?.dataset.season ===
+        elements().content.querySelector<HTMLElement>("[data-siji-weather]")?.dataset.season ===
           "summer",
         "降级后天气未随季节更新",
       );

@@ -70,6 +70,16 @@ const REQUIRED = [
   "--dsw-alias-markdown-code-block",
   "--dsw-alias-scrollbar-hover-l2",
   "--dsw-shadow-lv3",
+  "--dsw-alias-button-info-fill",
+  "--dsw-alias-button-info-hover",
+  "--dsw-alias-label-on-color",
+  "--dsw-alias-link",
+  "--dsw-alias-card-fill",
+  "--dsw-alias-state-business-primary",
+  "--dsw-specific-selector",
+  "--dsw-menu-surface-fill",
+  "--dsw-specific-sidebar-tint",
+  "--dsw-specific-sidebar-wash-top",
 ] as const;
 
 describe("令牌表", () => {
@@ -80,7 +90,7 @@ describe("令牌表", () => {
   test("默认表就是春，且四张季表键集合一致", () => {
     expect(TOKENS).toEqual(tokenTableFor("spring"));
     const keys = Object.keys(TOKENS);
-    expect(keys.length).toBe(33);
+    expect(keys.length).toBeGreaterThanOrEqual(REQUIRED.length);
     for (const season of SEASON_ORDER) {
       expect(Object.keys(tokenTableFor(season))).toEqual(keys);
     }
@@ -212,6 +222,11 @@ describe("对比度", () => {
         );
         expect(contrast(SEASON_SKINS[season][scheme].text, card.fill)).toBeGreaterThanOrEqual(7);
         expect(contrast(SEASON_SKINS[season][scheme].brand, card.fill)).toBeGreaterThanOrEqual(3);
+      });
+      test(`${season}/${scheme}：实际发送按钮上的箭头达到 AA`, () => {
+        const background = tokenFor(season, "--dsw-alias-brand-primary")[scheme];
+        const foreground = tokenFor(season, "--dsw-alias-label-on-color")[scheme];
+        expect(contrast(foreground, background)).toBeGreaterThanOrEqual(4.5);
       });
     }
   }

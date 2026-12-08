@@ -17,6 +17,17 @@ const dst = process.argv[2];
 for (const file of ['design-platform.css', 'gradient-shadow-text.css']) {
   fs.writeFileSync(path.join(dst, file), fs.readFileSync(path.join(src, file)));
 }
+const packages = path.join(process.argv[1], '..');
+for (const [pkg, source, target] of [
+  ['dsh-client-ui-layout', 'client/theme-presenter.ts', 'theme-presenter.ts'],
+  ['dsh-client-ui-layout', 'client/AppFrame.module.css', 'layout.css'],
+  ['dsh-client-ui-sidebar', 'client/SidebarRoot.module.css', 'sidebar.css'],
+  ['dsh-client-ui-conversation', 'client/skeleton/ConversationRoot.module.css', 'conversation.css'],
+  ['dsh-client-ui-conversation', 'client/skeleton/InputBar.module.css', 'input.css'],
+  ['dsh-client-ui-chat', 'client/chat/ChatView.module.css', 'chat.css'],
+]) {
+  fs.writeFileSync(path.join(dst, target), fs.readFileSync(path.join(packages, pkg, 'src', source)));
+}
 " "$DSH_INSTALL_DIR" "$out" 2>/dev/null
 
 echo "已导出到 $out"

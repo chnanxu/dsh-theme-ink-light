@@ -1,18 +1,17 @@
 /**
  * 四季气象层与独立输入卡：共用 GPU device 和帧循环，各自持有 Surface / Effect。
  *
- * 会话区是「窗外」，输入框是「案头」。世界天气画布挂在 [data-composer-seat] 里、
- * z-index:-1：seat 自己 isolation 之后，负 z-index 子元素绘制在 seat 实色底
- * 之上、输入框内容之下；seat 保持透明，输入卡单独对后方会话做玻璃模糊。
- * 画布用绝对定位向上铺满 [data-conversation-scroll] 的可见视口，着色器只把中央
- * 文本列留空，所以盖在正文上的只有页边与页顶的雾。
+ * 会话区是「窗外」，输入框是「案头」。世界天气挂在 conversation.content 的
+ * 独立底层，与滚动容器、sticky composer 平行；它不进入二者的滚动与合成层。
+ * 输入卡保留自己的局部材质和 backdrop blur。天气几何仍取滚动视口的 client
+ * 尺寸，正文中心留白；首次发送时输入区的定位与挂载归宿完全由宿主管理。
  *
  * 生命周期：DSH 的 conversation.content 槽是 session-maybe scope，切换会话
  * 会整体重挂 ConversationContent。这里持有唯一的 canvas 节点，用
- * MutationObserver 发现新 DOM 后把同一张画布搬进新 seat——DOM 移动不会重建
+ * MutationObserver 发现新 DOM 后把同一张画布搬进新 content——DOM 移动不会重建
  * WebGPU 上下文，因此不必重新 init，也不再刷新才出现。
  *
- * 降级：拿不到 WebGPU、编译失败或任何一步抛错，只撤画布，保留 seat 里的
+ * 降级：拿不到 WebGPU、编译失败或任何一步抛错，只撤画布，保留 content 里的
  * CSS 气候底，主题照常工作。
  */
 
@@ -54,14 +53,12 @@ interface LiveState {
   accentDark: Rgb;
 }
 
-/** 一个会话列：画布挂进 seat，几何取滚动视口，正文与输入框同属这一列。 */
+/** 一个会话列：天气归 content，几何取 scroll，输入卡材质归 card。 */
 interface WorldHosts {
   readonly content: HTMLElement;
   readonly scroll: HTMLElement;
   readonly seat: HTMLElement;
   readonly card: HTMLElement;
-  /** 找不到 seat 时退回 content 本身，天气仍铺满会话列。 */
-  readonly fallback: boolean;
 }
 
 interface World {
@@ -99,7 +96,7 @@ function findWorldHosts(): WorldHosts | null {
     if (rect.width < 160 || rect.height < 28) continue;
     const seat = card.closest<HTMLElement>("[data-composer-seat]") ?? content;
     const scroll = content.querySelector<HTMLElement>("[data-conversation-scroll]") ?? content;
-    return { content, scroll, seat, card, fallback: seat === content };
+    return { content, scroll, seat, card };
   }
   return null;
 }
@@ -162,8 +159,15 @@ function createWorld(state: LiveState): World {
     shader: null,
     sync: () => {
       const hosts = world.hosts;
-      if (!hosts || !hosts.content.isConnected || !hosts.seat.isConnected) return false;
+      if (
+        !hosts ||
+        !hosts.content.isConnected ||
+        !hosts.scroll.isConnected ||
+        !hosts.seat.isConnected
+      )
+        return false;
       const scrollRect = hosts.scroll.getBoundingClientRect();
+      const contentRect = hosts.content.getBoundingClientRect();
       const seatRect = hosts.seat.getBoundingClientRect();
       const cardRect = hosts.card.getBoundingClientRect();
       // 外层 content 包含滚动条和 2px 外边距，不能拿来给滚动容器内的画布定宽。
@@ -172,8 +176,8 @@ function createWorld(state: LiveState): World {
       // client 尺寸排除边框、滚动条；clientLeft/Top 同时兼容 RTL 左侧滚动条。
       const viewportLeft = scrollRect.left + hosts.scroll.clientLeft;
       const viewportTop = scrollRect.top + hosts.scroll.clientTop;
-      const left = Math.round(viewportLeft - seatRect.left);
-      const top = Math.round(viewportTop - seatRect.top);
+      const left = Math.round(viewportLeft - contentRect.left - hosts.content.clientLeft);
+      const top = Math.round(viewportTop - contentRect.top - hosts.content.clientTop);
       const width = hosts.scroll.clientWidth;
       const height = hosts.scroll.clientHeight;
       if (width < 80 || height < 80) return false;
@@ -220,15 +224,20 @@ function createWorld(state: LiveState): World {
 /** 只补叠层隔离。定位由宿主阶段样式和低优先级 CSS 默认值决定，不能写行内 position。 */
 function isolate(element: HTMLElement): () => void {
   const computed = getComputedStyle(element);
+  const previous = element.style.getPropertyValue("isolation");
+  const priority = element.style.getPropertyPriority("isolation");
   const changedIsolation = computed.isolation !== "isolate";
   if (changedIsolation) element.style.isolation = "isolate";
   return () => {
-    if (changedIsolation) element.style.isolation = "";
+    if (changedIsolation && element.style.isolation === "isolate") {
+      if (previous) element.style.setProperty("isolation", previous, priority);
+      else element.style.removeProperty("isolation");
+    }
   };
 }
 
 function mountWorld(world: World, hosts: WorldHosts): void {
-  const host = hosts.fallback ? hosts.content : hosts.seat;
+  const host = hosts.content;
   world.restyle?.();
   world.restyle = isolate(host);
   host.appendChild(world.weather);
@@ -316,10 +325,8 @@ export function installSeasonSurfaces(
       mountWorld(world, hosts);
       if (world.drawable) composer.mount(hosts.card, refresh);
       resize?.disconnect();
-      resize = new ResizeObserver(() => {
-        if (!world.hosts) return;
-        if (world.sync() && reduced) drawStatic();
-      });
+      // 在下一帧测量/写回，避免在 ResizeObserver 的布局通知里再次改变画布尺寸。
+      resize = new ResizeObserver(schedule);
       resize.observe(hosts.content);
       resize.observe(hosts.scroll);
       resize.observe(hosts.seat);
@@ -355,10 +362,13 @@ export function installSeasonSurfaces(
     const same =
       world.hosts !== null &&
       world.hosts.content === hosts.content &&
+      world.hosts.scroll === hosts.scroll &&
       world.hosts.seat === hosts.seat &&
       world.hosts.card === hosts.card &&
+      world.weather.parentElement === hosts.content &&
       (!world.drawable ||
-        (world.canvas.isConnected && composer.canvas.parentElement === hosts.card));
+        (world.canvas.parentElement === hosts.content &&
+          composer.canvas.parentElement === hosts.card));
     if (same) {
       if (world.sync() && reduced) drawStatic();
       return true;
@@ -387,7 +397,7 @@ export function installSeasonSurfaces(
           if (
             node instanceof Element &&
             (node.matches(
-              "[data-conversation-content], [data-composer-card], [data-composer-seat]",
+              "[data-conversation-content], [data-conversation-scroll], [data-composer-card], [data-composer-seat]",
             ) ||
               node.querySelector("[data-conversation-content], [data-composer-card]"))
           ) {
@@ -396,10 +406,15 @@ export function installSeasonSurfaces(
           }
         }
         for (const node of record.removedNodes) {
+          if (node === world.canvas || node === world.weather || node === composer.canvas) {
+            schedule();
+            return;
+          }
           if (
             node instanceof Element &&
             (node === world.hosts?.content ||
               node === world.hosts?.seat ||
+              node === world.hosts?.scroll ||
               node === world.hosts?.card ||
               node.querySelector?.("[data-composer-card]"))
           ) {

@@ -21,6 +21,52 @@ import type { TokenPair, TokenTable } from "./types";
 export const TOKEN_SOURCE = "siji";
 
 const pair = (light: string, dark: string): TokenPair => ({ light, dark });
+const shared = (value: string): TokenPair => pair(value, value);
+
+/** 宿主的控件不都引用 brand/base；补齐它们实际消费的语义别名。 */
+const SURFACE_ALIASES = {
+  "--dsw-alias-bg-module-platform": "--dsw-alias-bg-layer-2",
+  "--dsw-alias-bg-multi-select": "--dsw-specific-sidebar-nav-item-active",
+  "--dsw-alias-border-selected": "--dsw-alias-label-tertiary",
+  "--dsw-alias-brand-text": "--dsw-alias-brand-primary",
+  "--dsw-alias-brand-primary-new-colorprimary-new-color": "--dsw-alias-brand-primary",
+  "--dsw-alias-button-elevated-fill": "--dsw-alias-bg-layer-1",
+  "--dsw-alias-button-floating-fill": "--dsw-alias-bg-layer-1",
+  "--dsw-alias-button-floating-hover": "--dsw-alias-bg-layer-2",
+  "--dsw-alias-button-ghost-active-border": "--dsw-alias-label-tertiary",
+  "--dsw-alias-button-ghost-active-fill": "--dsw-specific-sidebar-nav-item-active",
+  "--dsw-alias-button-ghost-active-hover": "--dsw-alias-bg-layer-3",
+  "--dsw-alias-button-primary-dimmed": "--dsw-alias-bg-layer-3",
+  "--dsw-alias-button-primary-fill": "--dsw-alias-brand-primary",
+  "--dsw-alias-button-info-fill": "--dsw-alias-brand-primary",
+  "--dsw-alias-card-fill": "--dsw-alias-bg-layer-1",
+  "--dsw-alias-card-fill-hover": "--dsw-alias-bg-layer-2",
+  "--dsw-alias-interactive-bg-hover-solid": "--dsw-alias-bg-layer-2",
+  "--dsw-alias-label-caption": "--dsw-alias-label-tertiary",
+  "--dsw-alias-label-primary-bluish": "--dsw-alias-label-primary",
+  "--dsw-alias-label-primary-dimmed": "--dsw-alias-label-primary",
+  "--dsw-alias-menu-icon": "--dsw-alias-label-secondary",
+  "--dsw-alias-link": "--dsw-alias-brand-primary",
+  "--dsw-alias-state-business-primary": "--dsw-alias-brand-primary",
+  "--dsw-alias-state-business-tertiary": "--dsw-specific-sidebar-nav-item-active",
+  "--dsw-alias-trajectory-accent": "--dsw-alias-brand-primary",
+  "--dsw-alias-markdown-citation": "--dsw-alias-bg-layer-2",
+  "--dsw-alias-markdown-code-block-banner": "--dsw-alias-markdown-code-block",
+  "--dsw-alias-markdown-code-segment-selected": "--dsw-alias-bg-layer-1",
+  "--dsw-alias-markdown-code-segment-unselected": "--dsw-alias-bg-layer-2",
+  "--dsw-alias-markdown-placeholder": "--dsw-alias-bg-layer-2",
+  "--dsw-alias-markdown-tag": "--dsw-alias-bg-layer-2",
+  "--dsw-alias-menu-group-header-fill": "--dsw-alias-bg-layer-1",
+  "--dsw-specific-selector": "--dsw-alias-bg-layer-2",
+  "--dsw-specific-tip": "--dsw-alias-bg-layer-2",
+  "--dsw-specific-login-input": "--dsw-alias-bg-layer-1",
+  "--dsw-specific-bubble-highlight": "--dsw-specific-sidebar-nav-item-active",
+  "--dsw-specific-sidebar-right-flash": "--dsw-alias-brand-primary",
+} as const;
+
+const CONTROL_TOKENS: TokenTable = Object.fromEntries(
+  Object.entries(SURFACE_ALIASES).map(([name, target]) => [name, shared(`var(${target})`)]),
+);
 
 interface Skin {
   readonly base: string;
@@ -199,6 +245,20 @@ export function composerGlassFill(season: Season, dark: boolean): string {
   return inked(skin.fill, skin.opacity);
 }
 
+/** 生产样式与封面共用，避免预览单独维护一套玻璃颜色或明暗参数。 */
+export function composerPropertiesFor(season: Season, dark: boolean): Record<string, string> {
+  const scheme = dark ? "dark" : "light";
+  const skin = COMPOSER_SKINS[season][scheme];
+  return {
+    "--siji-composer-fill": skin.fill,
+    "--siji-composer-glass": composerGlassFill(season, dark),
+    "--siji-composer-edge": skin.edge,
+    "--siji-composer-focus": SEASON_SKINS[season][scheme].brand,
+    "--siji-composer-blur": dark ? "20px" : "18px",
+    "--siji-composer-saturate": dark ? "1.16" : "1.12",
+  };
+}
+
 /** 中性描边：亮色用黑、暗色用白，透明度逐档递增。 */
 const hairline = (alpha: number) =>
   pair(`rgba(0, 0, 0, ${alpha})`, `rgba(255, 255, 255, ${alpha})`);
@@ -238,7 +298,8 @@ function tokenTable(skin: SeasonSkin): TokenTable {
     "--dsw-alias-bg-layer-1": pair(light.layer1, dark.layer1),
     "--dsw-alias-bg-layer-2": pair(light.layer2, dark.layer2),
     "--dsw-alias-bg-layer-3": pair(light.layer3, dark.layer3),
-    "--dsw-alias-bg-overlay": pair(inked(light.text, 0.18), "rgba(0, 0, 0, 0.56)"),
+    // overlay 是浮层的底板，不是遮罩；不能拿黑色 alpha 代替。
+    "--dsw-alias-bg-overlay": pair(light.layer3, dark.layer3),
 
     /* 描边：全部是 alpha，跟着 0.5px 发丝线一起淡 */
     "--dsw-alias-border-l1": hairline(0.05),
@@ -253,6 +314,23 @@ function tokenTable(skin: SeasonSkin): TokenTable {
 
     /* 品牌：唯一允许大面积使用的彩色 */
     "--dsw-alias-brand-primary": pair(light.brand, dark.brand),
+    "--dsw-alias-brand-primary-invert": pair(light.text, dark.text),
+    "--dsw-alias-label-primary-foreground": pair(light.layer1, dark.base),
+    "--dsw-alias-label-primary-inverted": pair(light.layer1, dark.base),
+    "--dsw-alias-label-on-color": pair(light.layer1, dark.base),
+    "--dsw-alias-button-contrast-fill": pair(light.secondary, dark.text),
+    "--dsw-alias-button-primary-hover": pair(
+      `color-mix(in srgb, ${light.brand} 86%, ${light.text})`,
+      `color-mix(in srgb, ${dark.brand} 86%, ${dark.text})`,
+    ),
+    "--dsw-alias-button-info-hover": shared("var(--dsw-alias-button-primary-hover)"),
+    "--dsw-alias-interactive-bg-hover": pair(inked(light.text, 0.05), inked(dark.text, 0.07)),
+    "--dsw-alias-interactive-bg-active": pair(inked(light.brand, 0.12), inked(dark.brand, 0.16)),
+    "--dsw-alias-interactive-bg-hover-accent": pair(
+      inked(light.brand, 0.09),
+      inked(dark.brand, 0.12),
+    ),
+    "--dsw-alias-bg-skeleton": pair(inked(light.text, 0.04), inked(dark.text, 0.08)),
 
     /* 状态色：语义信号，跨季不变 */
     "--dsw-alias-state-success-primary": STATE.success,
@@ -263,10 +341,22 @@ function tokenTable(skin: SeasonSkin): TokenTable {
     /* 结构面：同骨架，不同纸色 */
     "--dsw-specific-sidebar-fill": pair(light.layer2, dark.base),
     "--dsw-specific-sidebar-nav-item-active": pair(light.active, dark.active),
-    "--dsw-specific-sidebar-nav-item-active-accent": pair(light.brand, dark.brand),
+    "--dsw-specific-sidebar-nav-item-active-accent": pair(light.active, dark.active),
     "--dsw-specific-menu": pair(light.layer1, dark.layer2),
     "--dsw-specific-input-major": pair(light.input, dark.input),
     "--dsw-specific-bubble": pair(light.bubble, dark.bubble),
+    "--dsw-menu-surface-fill": pair(inked(light.layer1, 0.92), inked(dark.layer2, 0.92)),
+
+    /* macOS 侧栏原本叠着蓝紫 wash；按季着色，保持薄玻璃但减少壁纸串色。 */
+    "--dsw-specific-sidebar-tint": pair(inked(light.layer2, 0.94), inked(dark.base, 0.94)),
+    "--dsw-specific-sidebar-wash-top": pair(inked(light.brand, 0.03), inked(dark.brand, 0.03)),
+    "--dsw-specific-sidebar-wash-top-clear": pair(inked(light.brand, 0), inked(dark.brand, 0)),
+    "--dsw-specific-sidebar-wash-bottom": pair(inked(light.brand, 0.02), inked(dark.brand, 0.02)),
+    "--dsw-specific-sidebar-wash-bottom-clear": pair(inked(light.brand, 0), inked(dark.brand, 0)),
+    "--dsw-specific-sidebar-glass-fill": pair(inked(light.layer1, 0.72), inked(dark.layer2, 0.72)),
+    "--dsw-specific-sidebar-glass-hover": pair(inked(light.layer3, 0.78), inked(dark.layer3, 0.78)),
+    "--dsw-specific-sidebar-glass-collapsed-fill": shared("transparent"),
+    "--dsw-specific-sidebar-glass-collapsed-hover": shared("var(--dsw-alias-interactive-bg-hover)"),
 
     /* 代码块：纸的二层与三层，不引入第三种色相 */
     "--dsw-alias-markdown-code-block": pair(light.layer2, dark.layer1),
@@ -278,6 +368,7 @@ function tokenTable(skin: SeasonSkin): TokenTable {
     "--dsw-alias-scrollbar-hover-l1": pair(inked(light.text, 0.34), inked(dark.text, 0.42)),
     "--dsw-alias-scrollbar-hover-l2": pair(inked(light.text, 0.34), inked(dark.text, 0.42)),
 
+    ...CONTROL_TOKENS,
     ...SHADOW,
   };
 }

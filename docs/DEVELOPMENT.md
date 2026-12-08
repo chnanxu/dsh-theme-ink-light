@@ -49,7 +49,30 @@ SIJI_TEST_NATIVE=1 node tools/run-scroll-regression.mjs
 
 测试启动独立的 headless Chrome，结束后关闭并清理临时 profile，不操作已登录的 DSH。可通过 `SIJI_TEST_CHROME` 指定 Chrome 可执行文件，通过 `SIJI_LAYOUT_TEST_PORT` 和 `SIJI_TEST_URL` 改端口与测试地址。真实 GPU 模式需要浏览器能访问 WebGPU。
 
-覆盖：首次发送从 hero 切换 active、触底滚动、输入增高、390/1024/1400px 宽度、焦点与选区、会话重挂、统计异步到达、侧栏控件、固定设置面板和 CSS 降级。
+覆盖：首次发送从 hero 切换 active、保留编辑器但重建滚动容器、触底滚动、输入增高、390/1024/1400px 宽度、焦点与选区、会话重挂、统计异步到达、侧栏控件、固定设置面板和 CSS 降级。
+
+Safari 的布局回归使用可选的 Playwright WebKit，不进入发布包：
+
+```sh
+npm install --prefix .cache/browser-tools --no-save --package-lock=false playwright@1.65.2
+node .cache/browser-tools/node_modules/playwright/cli.js install webkit
+node tools/run-webkit-regression.mjs
+SIJI_TEST_REDUCED=1 node tools/run-webkit-regression.mjs
+```
+
+## 宿主配色与首次发送集成
+
+仅检查色板不能发现宿主按钮仍引用默认蓝色。导出当前 DSH 的真实主题 CSS、组件 CSS 与 ThemePresenter，再用构建后的 `plugin/client.js` 验证计算颜色和布局：
+
+```sh
+DSH_INSTALL_DIR='/Applications/DeepSeek Harness.app/Contents/Resources/app.asar/dsh/node_modules/@deepseek-ai/dsh' \
+DSH_NODE_EXECUTABLE='/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness' \
+bun run verify:tokens
+bun run verify:host
+SIJI_TEST_WEBKIT=1 bun run verify:host
+```
+
+旧版安装包的路径可能少一层 `dsh/`，按实际安装位置调整。导出文件只留在 `.cache/theme-css`；CI 和发布包不携带宿主源码。测试使用隔离页面与主题服务契约替身，调用真实 ThemePresenter 和插件入口；覆盖 Web/macOS 两套选择器、四季明暗、发送箭头对比、首次发送、滚动容器重建、触底和卸载。业务消息为本地示例，不连接账户。
 
 ## 目录
 
