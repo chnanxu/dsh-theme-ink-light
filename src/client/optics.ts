@@ -6,12 +6,12 @@
  * 不参与命中测试、不进入无障碍树、不触发宿主布局回流。
  *
  * 同时这里做一次能力探测，把结果写到容器的 data 属性上：
- * 后续 T1(WebGL2) / T2(vgpu WebGPU) 只读这个结果决定是否接管这一层。
+ * 输入框气象层也会读取 WebGPU 能力，失败时只保留 DOM 材质。
  */
 
 import type { Disposable } from "./types";
 
-export const OPTICS_ID = "ink-light-optics";
+export const OPTICS_ID = "siji-optics";
 
 export interface Capabilities {
   /** `navigator.gpu` 存在（不代表拿得到 adapter）。 */
@@ -56,12 +56,12 @@ export function installOptics(): Disposable {
 
   container.id = OPTICS_ID;
   container.setAttribute("aria-hidden", "true");
-  container.dataset.inkOptics = "css";
-  container.dataset.inkWebgpu = String(capabilities.hasWebGpuApi);
-  container.dataset.inkWebgl2 = String(capabilities.hasWebGl2);
-  container.style.setProperty("--ink-grain-url", grainUrl());
+  container.dataset.sijiOptics = "css";
+  container.dataset.sijiWebgpu = String(capabilities.hasWebGpuApi);
+  container.dataset.sijiWebgl2 = String(capabilities.hasWebGl2);
+  container.style.setProperty("--siji-grain-url", grainUrl());
 
-  for (const className of ["ink-grain", "ink-vignette"]) {
+  for (const className of ["siji-grain", "siji-vignette"]) {
     const layer = document.createElement("div");
     layer.className = className;
     container.append(layer);

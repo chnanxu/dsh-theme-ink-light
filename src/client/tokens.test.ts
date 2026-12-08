@@ -1,8 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
-import { TOKENS, TOKEN_SOURCE } from "./tokens";
-
-const pairs = Object.entries(TOKENS);
+import { SEASON_ORDER, type Season } from "./season";
+import {
+  COMPOSER_SKINS,
+  SEASON_SKINS,
+  TOKENS,
+  TOKEN_SOURCE,
+  seasonAccent,
+  tokenTableFor,
+} from "./tokens";
 
 /** WCAG 相对亮度；只处理 `#RRGGBB`，其它写法（rgba）由调用方跳过。 */
 function luminance(hex: string): number | null {
@@ -33,42 +39,120 @@ function alphaOf(color: string): number | null {
   return match === null ? null : Number.parseFloat(match[1] ?? "");
 }
 
+function channels(hex: string): [number, number, number] {
+  const value = Number.parseInt(hex.slice(1), 16);
+  return [(value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff];
+}
+
+/** noUncheckedIndexedAccess 下按名字取令牌；缺键直接判定失败，而不是静默当 undefined。 */
+function tokenFor(season: Season, name: string) {
+  const pair = tokenTableFor(season)[name as keyof ReturnType<typeof tokenTableFor>];
+  if (!pair) throw new Error(`缺少令牌 ${name}（${season}）`);
+  return pair;
+}
+
+const REQUIRED = [
+  "--dsw-alias-bg-base",
+  "--dsw-alias-bg-layer-1",
+  "--dsw-alias-bg-layer-2",
+  "--dsw-alias-bg-layer-3",
+  "--dsw-alias-label-primary",
+  "--dsw-alias-label-secondary",
+  "--dsw-alias-label-tertiary",
+  "--dsw-alias-brand-primary",
+  "--dsw-alias-state-success-primary",
+  "--dsw-alias-state-warn-primary",
+  "--dsw-alias-state-error-primary",
+  "--dsw-alias-state-idle-primary",
+  "--dsw-specific-sidebar-fill",
+  "--dsw-specific-input-major",
+  "--dsw-specific-bubble",
+  "--dsw-alias-markdown-code-block",
+  "--dsw-alias-scrollbar-hover-l2",
+  "--dsw-shadow-lv3",
+] as const;
+
 describe("令牌表", () => {
   test("source 是稳定的标识串", () => {
-    expect(TOKEN_SOURCE).toBe("ink-light");
+    expect(TOKEN_SOURCE).toBe("siji");
+  });
+
+  test("默认表就是春，且四张季表键集合一致", () => {
+    expect(TOKENS).toEqual(tokenTableFor("spring"));
+    const keys = Object.keys(TOKENS);
+    expect(keys.length).toBe(33);
+    for (const season of SEASON_ORDER) {
+      expect(Object.keys(tokenTableFor(season))).toEqual(keys);
+    }
   });
 
   test("全部是 CSS 自定义属性名", () => {
-    for (const [name] of pairs) {
+    for (const name of Object.keys(TOKENS)) {
       expect(name.startsWith("--")).toBe(true);
       expect(name).not.toMatch(/\s/);
     }
   });
 
-  test("明暗成对，且都不是空串", () => {
-    for (const [name, pair] of pairs) {
-      expect({ name, hasLight: pair.light.length > 0, hasDark: pair.dark.length > 0 }).toEqual({
-        name,
-        hasLight: true,
-        hasDark: true,
-      });
+  test("每个季节都覆盖核心语义层", () => {
+    for (const season of SEASON_ORDER) {
+      const table = tokenTableFor(season);
+      for (const required of REQUIRED) {
+        expect({ season, required, present: required in table }).toEqual({
+          season,
+          required,
+          present: true,
+        });
+      }
     }
   });
 
-  test("覆盖四色锚推导出的全部语义层", () => {
-    const names = new Set(Object.keys(TOKENS));
-    for (const required of [
-      "--dsw-alias-bg-base",
-      "--dsw-alias-brand-primary",
-      "--dsw-alias-label-primary",
+  test("明暗成对，且都不是空串", () => {
+    for (const season of SEASON_ORDER) {
+      for (const [name, pair] of Object.entries(tokenTableFor(season))) {
+        expect({ season, name, light: pair.light.length > 0, dark: pair.dark.length > 0 }).toEqual({
+          season,
+          name,
+          light: true,
+          dark: true,
+        });
+      }
+    }
+  });
+});
+
+describe("四季的身份", () => {
+  test("每季的纸色与品牌色都不同", () => {
+    const bases = SEASON_ORDER.map((season) => tokenFor(season, "--dsw-alias-bg-base").light);
+    const brands = SEASON_ORDER.map(
+      (season) => tokenFor(season, "--dsw-alias-brand-primary").light,
+    );
+    expect(new Set(bases).size).toBe(4);
+    expect(new Set(brands).size).toBe(4);
+  });
+
+  test("状态色跨季保持语义一致，不随季节漂移", () => {
+    for (const name of [
       "--dsw-alias-state-success-primary",
-      "--dsw-specific-sidebar-fill",
-      "--dsw-specific-input-major",
-      "--dsw-alias-markdown-code-block",
-      "--dsw-alias-scrollbar-hover-l2",
-      "--dsw-shadow-lv3",
-    ]) {
-      expect({ required, present: names.has(required) }).toEqual({ required, present: true });
+      "--dsw-alias-state-warn-primary",
+      "--dsw-alias-state-error-primary",
+      "--dsw-alias-state-idle-primary",
+    ] as const) {
+      const reference = tokenFor("spring", name);
+      for (const season of SEASON_ORDER) {
+        expect({ season, pair: tokenFor(season, name) }).toEqual({ season, pair: reference });
+      }
+    }
+  });
+
+  test("seasonAccent 与当季品牌色同源", () => {
+    for (const season of SEASON_ORDER) {
+      const brand = channels(tokenFor(season, "--dsw-alias-brand-primary").light);
+      const accent = seasonAccent(season, false);
+      expect(accent.map((value) => Math.round(value * 255))).toEqual(brand);
+      for (const value of accent) {
+        expect(value).toBeGreaterThanOrEqual(0);
+        expect(value).toBeLessThanOrEqual(1);
+      }
     }
   });
 });
@@ -76,105 +160,59 @@ describe("令牌表", () => {
 describe("描边规则", () => {
   // 宿主的 border-l* 是 alpha 色，且 --dsw-elevation-stroke-color 会复用
   // border-l3/l4 画 0.5px 发丝线。一旦换成不透明色，整页会被实心线网格化。
-  test("border-l1..l4 必须是低透明度 rgba", () => {
-    for (const level of [1, 2, 3, 4]) {
-      const pair = TOKENS[`--dsw-alias-border-l${level}` as keyof typeof TOKENS];
-      expect(pair).toBeDefined();
-      for (const value of [pair.light, pair.dark]) {
-        const alpha = alphaOf(value);
-        expect({ value, isRgba: alpha !== null }).toEqual({ value, isRgba: true });
-        expect({ value, faded: (alpha ?? 1) <= 0.2 }).toEqual({ value, faded: true });
+  test("四季节的 border-l1..l4 都是低透明度 rgba，且层级递增", () => {
+    for (const season of SEASON_ORDER) {
+      for (const scheme of ["light", "dark"] as const) {
+        const alphas = [1, 2, 3, 4].map((level) => {
+          const value = tokenFor(season, `--dsw-alias-border-l${level}`)[scheme];
+          const alpha = alphaOf(value);
+          expect({ season, scheme, level, value, isRgba: alpha !== null }).toEqual({
+            season,
+            scheme,
+            level,
+            value,
+            isRgba: true,
+          });
+          expect(alpha ?? 1).toBeLessThanOrEqual(0.2);
+          return alpha ?? 0;
+        });
+        for (let index = 1; index < alphas.length; index += 1) {
+          expect((alphas[index] ?? 0) > (alphas[index - 1] ?? 0)).toBe(true);
+        }
       }
-    }
-  });
-
-  test("层级越深透明度越大", () => {
-    const alphas = [1, 2, 3, 4].map(
-      (level) => alphaOf(TOKENS[`--dsw-alias-border-l${level}` as keyof typeof TOKENS].light) ?? 0,
-    );
-    for (let index = 1; index < alphas.length; index += 1) {
-      expect((alphas[index] ?? 0) > (alphas[index - 1] ?? 0)).toBe(true);
     }
   });
 });
 
 describe("对比度", () => {
-  const backgrounds = ["light", "dark"] as const;
-
-  for (const scheme of backgrounds) {
-    test(`${scheme}：正文达 AAA，次要文字达 AA`, () => {
-      const base = TOKENS["--dsw-alias-bg-base"][scheme];
-      const primary = TOKENS["--dsw-alias-label-primary"][scheme];
-      const secondary = TOKENS["--dsw-alias-label-secondary"][scheme];
-
-      const primaryRatio = contrast(primary, base);
-      const secondaryRatio = contrast(secondary, base);
-
-      expect(primaryRatio).not.toBeNull();
-      expect(primaryRatio ?? 0).toBeGreaterThanOrEqual(7);
-      expect(secondaryRatio ?? 0).toBeGreaterThanOrEqual(4.5);
-    });
-
-    test(`${scheme}：品牌色在底色上可读`, () => {
-      const ratio = contrast(
-        TOKENS["--dsw-alias-brand-primary"][scheme],
-        TOKENS["--dsw-alias-bg-base"][scheme],
-      );
-      expect(ratio ?? 0).toBeGreaterThanOrEqual(4.5);
-    });
-  }
-});
-
-describe("配色的分工", () => {
-  /** 色相饱和度：max-min 通道差，超过这个值就不算「中性」了。 */
-  function chroma(hex: string): number | null {
-    const match = /^#([0-9a-f]{6})$/i.exec(hex);
-    if (match === null) return null;
-    const value = Number.parseInt(match[1] ?? "", 16);
-    const channels = [(value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff];
-    return Math.max(...channels) - Math.min(...channels);
-  }
-
-  // 骨架必须是黑白：底色、层级、结构面、文字、代码块、滚动条都不许带色相。
-  const neutral = [
-    "--dsw-alias-bg-base",
-    "--dsw-alias-bg-layer-1",
-    "--dsw-alias-bg-layer-2",
-    "--dsw-alias-bg-layer-3",
-    "--dsw-alias-label-primary",
-    "--dsw-alias-label-secondary",
-    "--dsw-alias-label-tertiary",
-    "--dsw-specific-sidebar-fill",
-    "--dsw-specific-menu",
-    "--dsw-specific-input-major",
-    "--dsw-specific-bubble",
-    "--dsw-alias-markdown-code-block",
-    "--dsw-alias-markdown-inline-code",
-    "--dsw-alias-scrollbar-bg-l1",
-    "--dsw-alias-scrollbar-hover-l1",
-  ] as const;
-
-  test("骨架面全部是中性色（通道差 ≤ 6）", () => {
-    for (const name of neutral) {
-      const token = TOKENS[name];
-      for (const value of [token.light, token.dark]) {
-        const value2 = chroma(value);
-        expect({ name, value, neutral: value2 !== null && value2 <= 6 }).toEqual({
-          name,
-          value,
-          neutral: true,
-        });
-      }
+  for (const season of SEASON_ORDER) {
+    for (const scheme of ["light", "dark"] as const) {
+      test(`${season}/${scheme}：正文 AAA，次要/三级文字与品牌色 AA`, () => {
+        const base = tokenFor(season, "--dsw-alias-bg-base")[scheme];
+        const cases: [string, number][] = [
+          ["--dsw-alias-label-primary", 7],
+          ["--dsw-alias-label-secondary", 4.5],
+          ["--dsw-alias-label-tertiary", 4.5],
+          ["--dsw-alias-brand-primary", 4.5],
+        ];
+        for (const [name, minimum] of cases) {
+          const ratio = contrast(tokenFor(season, name)[scheme], base);
+          expect({ name, ratio: ratio !== null && ratio >= minimum, minimum }).toEqual({
+            name,
+            ratio: true,
+            minimum,
+          });
+        }
+      });
+      test(`${season}/${scheme}：输入卡轮廓与占位文字可辨`, () => {
+        const card = COMPOSER_SKINS[season][scheme];
+        expect(contrast(card.edge, card.fill)).toBeGreaterThanOrEqual(3);
+        expect(contrast(SEASON_SKINS[season][scheme].secondary, card.fill)).toBeGreaterThanOrEqual(
+          4.5,
+        );
+        expect(contrast(SEASON_SKINS[season][scheme].text, card.fill)).toBeGreaterThanOrEqual(7);
+        expect(contrast(SEASON_SKINS[season][scheme].brand, card.fill)).toBeGreaterThanOrEqual(3);
+      });
     }
-  });
-
-  test("主题色只出现在信号位上", () => {
-    const tinted = pairs
-      .filter(([, token]) => [token.light, token.dark].some((value) => (chroma(value) ?? 0) > 6))
-      .map(([name]) => name);
-
-    for (const name of tinted) {
-      expect(/brand-primary|state-|nav-item-active|bg-overlay/.test(name)).toBe(true);
-    }
-  });
+  }
 });

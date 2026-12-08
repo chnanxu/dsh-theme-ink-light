@@ -1,79 +1,218 @@
 /**
- * 令牌层：中性黑白骨架 + 四色锚只做信号。
+ * 令牌层：一副骨架，八种气候。
  *
- * 分工：
- *   #FFFFFF / #0D0D0F　画布与层级（纯中性，不带色相）
- *   #DBE2EF　　　　　　选中与浅衬底（雾蓝只在「被选中」这一件事上出现）
- *   #3F72AF　　　　　　品牌主色（按钮、链接、焦点环）
- *   #112D4E　　　　　　暗色选中面与按下态（深海只在暗色里出现）
+ * 四季不是四套皮肤：背景、层级、文字、描边、圆角、阴影的结构完全一致，
+ * 只换纸的色温、墨的色相与强调色的温度。因此每个季节只需要一张十列的
+ * 小色板，其余令牌由它推导，避免八套手写表互相漂移。
  *
- * 两条从宿主实现里读出来的规矩，必须遵守，否则界面会「对比太强」：
+ * 两条从宿主实现里读出来的规矩，必须遵守：
  *
  * 1. 描边一律用低透明度 `rgba()`。宿主的 border-l1..l4 是
  *    `rgba(0, 0, 0, 0.04/0.1/0.12/0.16)`，且 `--dsw-elevation-stroke-color` 会复用
  *    border-l3/l4 去画 0.5px 发丝线——换成不透明色，发丝线立刻变成实心深线。
- * 2. 亮色下宿主的 bg-layer-1..3 本来同色，层级靠描边与投影区分；这里只给
- *    小到看不出「色块」的填充差。
+ * 2. 状态色（成功/警告/错误/空闲）不随季节变化，避免「错误色在秋天变成橙色」
+ *    这类语义灾难。
  */
 
+import type { Season } from "./season";
 import type { TokenPair, TokenTable } from "./types";
 
-/** 覆盖层的 source；同一 source 重复调用会整层替换，便于热更新。 */
-export const TOKEN_SOURCE = "ink-light";
+/** 覆盖层的 source；同一 source 重复调用会整层替换，便于换季热更新。 */
+export const TOKEN_SOURCE = "siji";
 
 const pair = (light: string, dark: string): TokenPair => ({ light, dark });
+
+interface Skin {
+  readonly base: string;
+  readonly layer1: string;
+  readonly layer2: string;
+  readonly layer3: string;
+  readonly text: string;
+  readonly secondary: string;
+  readonly tertiary: string;
+  readonly brand: string;
+  readonly active: string;
+  readonly input: string;
+  readonly bubble: string;
+}
+
+interface SeasonSkin {
+  readonly light: Skin;
+  readonly dark: Skin;
+}
+
+const SPRING: SeasonSkin = {
+  light: {
+    base: "#F4F3EC",
+    layer1: "#FBFAF4",
+    layer2: "#ECEDE2",
+    layer3: "#E3E5D6",
+    text: "#1C221E",
+    secondary: "#596157",
+    tertiary: "#646D62",
+    brand: "#4F7355",
+    active: "#DCE6D2",
+    input: "#FBFAF4",
+    bubble: "#E8EBDE",
+  },
+  dark: {
+    base: "#0F1411",
+    layer1: "#151B16",
+    layer2: "#1B231C",
+    layer3: "#222D24",
+    text: "#E7ECE4",
+    secondary: "#A3ADA0",
+    tertiary: "#7C877D",
+    brand: "#9DBB86",
+    active: "#243226",
+    input: "#151B16",
+    bubble: "#1E2720",
+  },
+};
+
+const SUMMER: SeasonSkin = {
+  light: {
+    base: "#F2F4F2",
+    layer1: "#FAFCF9",
+    layer2: "#E7EDE9",
+    layer3: "#DAE4DE",
+    text: "#1B2825",
+    secondary: "#526860",
+    tertiary: "#566E64",
+    brand: "#2F6B6E",
+    active: "#D9E6E1",
+    input: "#FAFCF9",
+    bubble: "#E3ECE7",
+  },
+  dark: {
+    base: "#0C141C",
+    layer1: "#131E26",
+    layer2: "#1B2932",
+    layer3: "#23333E",
+    text: "#E7EEF1",
+    secondary: "#A0B2BC",
+    tertiary: "#7C8F99",
+    brand: "#6FA9A0",
+    active: "#1C302D",
+    input: "#131E26",
+    bubble: "#1B2B32",
+  },
+};
+
+const AUTUMN: SeasonSkin = {
+  light: {
+    base: "#F2EDE1",
+    layer1: "#F9F5EA",
+    layer2: "#E8E0CF",
+    layer3: "#DFD5C2",
+    text: "#221C16",
+    secondary: "#61584C",
+    tertiary: "#6C6254",
+    brand: "#96562F",
+    active: "#EAD9C8",
+    input: "#F9F5EA",
+    bubble: "#E7DDCB",
+  },
+  dark: {
+    base: "#12100D",
+    layer1: "#191612",
+    layer2: "#211C16",
+    layer3: "#2A241C",
+    text: "#EDE7DC",
+    secondary: "#ADA294",
+    tertiary: "#857B6E",
+    brand: "#C98A4B",
+    active: "#2E2419",
+    input: "#191612",
+    bubble: "#251F18",
+  },
+};
+
+const WINTER: SeasonSkin = {
+  light: {
+    base: "#F5F6F3",
+    layer1: "#FBFCF9",
+    layer2: "#E9EDEC",
+    layer3: "#E0E5E4",
+    text: "#1A2026",
+    secondary: "#59636B",
+    tertiary: "#646E76",
+    brand: "#4C6B85",
+    active: "#DCE6EC",
+    input: "#FBFCF9",
+    bubble: "#E7ECEB",
+  },
+  dark: {
+    base: "#0B1015",
+    layer1: "#111820",
+    layer2: "#172129",
+    layer3: "#1E2A33",
+    text: "#E8EEF2",
+    secondary: "#9FAEB8",
+    tertiary: "#76838C",
+    brand: "#8FAEC4",
+    active: "#1C2B35",
+    input: "#111820",
+    bubble: "#1A242C",
+  },
+};
+
+export const SEASON_SKINS: Record<Season, SeasonSkin> = {
+  spring: SPRING,
+  summer: SUMMER,
+  autumn: AUTUMN,
+  winter: WINTER,
+};
+
+export const COMPOSER_SKINS = {
+  spring: {
+    light: { fill: "#F9FBF7", edge: "#7A897C", opacity: 0.66 },
+    dark: { fill: "#1E2B23", edge: "#718775", opacity: 0.72 },
+  },
+  summer: {
+    light: { fill: "#F5F9FB", edge: "#768A97", opacity: 0.6 },
+    dark: { fill: "#1C2C3A", edge: "#6F899E", opacity: 0.68 },
+  },
+  autumn: {
+    light: { fill: "#FBF5E9", edge: "#958166", opacity: 0.7 },
+    dark: { fill: "#2B231B", edge: "#96816A", opacity: 0.76 },
+  },
+  winter: {
+    light: { fill: "#F8FBFC", edge: "#7D8F9D", opacity: 0.6 },
+    dark: { fill: "#1D2B37", edge: "#7892A5", opacity: 0.7 },
+  },
+} as const;
+
+function channels(hex: string): [number, number, number] {
+  const value = Number.parseInt(hex.slice(1), 16);
+  return [(value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff];
+}
+
+/** 把季节墨色压成 alpha 色，避免滚动条/遮罩各自硬编码中性灰。 */
+function inked(hex: string, alpha: number): string {
+  const [r, g, b] = channels(hex);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+export function composerGlassFill(season: Season, dark: boolean): string {
+  const skin = COMPOSER_SKINS[season][dark ? "dark" : "light"];
+  return inked(skin.fill, skin.opacity);
+}
 
 /** 中性描边：亮色用黑、暗色用白，透明度逐档递增。 */
 const hairline = (alpha: number) =>
   pair(`rgba(0, 0, 0, ${alpha})`, `rgba(255, 255, 255, ${alpha})`);
 
-export const TOKENS = {
-  /* 画布与层级：纯中性，不带任何色偏 */
-  "--dsw-alias-bg-base": pair("#FFFFFF", "#0D0D0F"),
-  "--dsw-alias-bg-layer-1": pair("#FFFFFF", "#141416"),
-  "--dsw-alias-bg-layer-2": pair("#F7F7F8", "#191A1D"),
-  "--dsw-alias-bg-layer-3": pair("#EFEFF1", "#202126"),
-  "--dsw-alias-bg-overlay": pair("rgba(0, 0, 0, 0.20)", "rgba(0, 0, 0, 0.56)"),
+/** 状态色是语义信号，不随季节走。 */
+const STATE = {
+  success: pair("#2F7A62", "#63AB8F"),
+  warn: pair("#A9762A", "#D3A052"),
+  error: pair("#B23B3B", "#DE7A72"),
+  idle: pair("#8E9099", "#6E7079"),
+} as const;
 
-  /* 描边：全部是 alpha，跟着 0.5px 发丝线一起淡 */
-  "--dsw-alias-border-l1": hairline(0.05),
-  "--dsw-alias-border-l2": hairline(0.08),
-  "--dsw-alias-border-l3": hairline(0.11),
-  "--dsw-alias-border-l4": hairline(0.16),
-
-  /* 文字三档：中性近黑 / 近白，不用深海，也不带蓝 */
-  "--dsw-alias-label-primary": pair("#17181A", "#EDEDEF"),
-  "--dsw-alias-label-secondary": pair("#5C5D5F", "#A1A1A3"),
-  "--dsw-alias-label-tertiary": pair("#8A8A8D", "#7A7A7E"),
-
-  /* 品牌：唯一允许大面积使用的彩色 */
-  "--dsw-alias-brand-primary": pair("#3F72AF", "#7BA6DE"),
-
-  /* 状态色：语义信号，饱和度压在能分辨但不抢眼的程度 */
-  "--dsw-alias-state-success-primary": pair("#2F7A62", "#63AB8F"),
-  "--dsw-alias-state-warn-primary": pair("#A9762A", "#D3A052"),
-  "--dsw-alias-state-error-primary": pair("#B23B3B", "#DE7A72"),
-  "--dsw-alias-state-idle-primary": pair("#8E9099", "#6E7079"),
-
-  /* 结构面：中性面，只有「选中」一项借雾蓝 */
-  "--dsw-specific-sidebar-fill": pair("#F7F7F8", "#101012"),
-  "--dsw-specific-sidebar-nav-item-active": pair("#DBE2EF", "#112D4E"),
-  "--dsw-specific-sidebar-nav-item-active-accent": pair("#3F72AF", "#7BA6DE"),
-  "--dsw-specific-menu": pair("#FFFFFF", "#16171A"),
-  "--dsw-specific-input-major": pair("#FFFFFF", "#16171A"),
-  "--dsw-specific-bubble": pair("#F1F3F7", "#1C1D21"),
-
-  /* 代码块：中性灰，不参与配色 */
-  "--dsw-alias-markdown-code-block": pair("#F5F6F8", "#16171A"),
-  "--dsw-alias-markdown-inline-code": pair("#F1F2F4", "#1E1F23"),
-
-  /* 滚动条：中性灰 */
-  "--dsw-alias-scrollbar-bg-l1": pair("#D8D8DA", "#3A3A3E"),
-  "--dsw-alias-scrollbar-bg-l2": pair("#D8D8DA", "#3A3A3E"),
-  "--dsw-alias-scrollbar-hover-l1": pair("#C4C4C7", "#48484C"),
-  "--dsw-alias-scrollbar-hover-l2": pair("#C4C4C7", "#48484C"),
-
-  /* 投影：中性黑，暗色下压得比宿主轻一点 */
+/** 投影保持中性黑；季节不靠彩色阴影表达。 */
+const SHADOW = {
   "--dsw-shadow-lv1": pair("0 2px 4px 0 rgba(0, 0, 0, 0.05)", "0 2px 6px 0 rgba(0, 0, 0, 0.24)"),
   "--dsw-shadow-lv1-blur": pair(
     "0 4px 12px 0 rgba(0, 0, 0, 0.03)",
@@ -87,4 +226,72 @@ export const TOKENS = {
     "0 12px 32px 0 rgba(0, 0, 0, 0.08), 0 4px 12px 0 rgba(0, 0, 0, 0.05)",
     "0 18px 44px 0 rgba(0, 0, 0, 0.36), 0 6px 16px 0 rgba(0, 0, 0, 0.24)",
   ),
-} satisfies TokenTable;
+} as const;
+
+function tokenTable(skin: SeasonSkin): TokenTable {
+  const light = skin.light;
+  const dark = skin.dark;
+
+  return {
+    /* 画布与层级：纸的色温 */
+    "--dsw-alias-bg-base": pair(light.base, dark.base),
+    "--dsw-alias-bg-layer-1": pair(light.layer1, dark.layer1),
+    "--dsw-alias-bg-layer-2": pair(light.layer2, dark.layer2),
+    "--dsw-alias-bg-layer-3": pair(light.layer3, dark.layer3),
+    "--dsw-alias-bg-overlay": pair(inked(light.text, 0.18), "rgba(0, 0, 0, 0.56)"),
+
+    /* 描边：全部是 alpha，跟着 0.5px 发丝线一起淡 */
+    "--dsw-alias-border-l1": hairline(0.05),
+    "--dsw-alias-border-l2": hairline(0.08),
+    "--dsw-alias-border-l3": hairline(0.11),
+    "--dsw-alias-border-l4": hairline(0.16),
+
+    /* 文字三档：墨的近黑/近白，全部达到 AA 以上 */
+    "--dsw-alias-label-primary": pair(light.text, dark.text),
+    "--dsw-alias-label-secondary": pair(light.secondary, dark.secondary),
+    "--dsw-alias-label-tertiary": pair(light.tertiary, dark.tertiary),
+
+    /* 品牌：唯一允许大面积使用的彩色 */
+    "--dsw-alias-brand-primary": pair(light.brand, dark.brand),
+
+    /* 状态色：语义信号，跨季不变 */
+    "--dsw-alias-state-success-primary": STATE.success,
+    "--dsw-alias-state-warn-primary": STATE.warn,
+    "--dsw-alias-state-error-primary": STATE.error,
+    "--dsw-alias-state-idle-primary": STATE.idle,
+
+    /* 结构面：同骨架，不同纸色 */
+    "--dsw-specific-sidebar-fill": pair(light.layer2, dark.base),
+    "--dsw-specific-sidebar-nav-item-active": pair(light.active, dark.active),
+    "--dsw-specific-sidebar-nav-item-active-accent": pair(light.brand, dark.brand),
+    "--dsw-specific-menu": pair(light.layer1, dark.layer2),
+    "--dsw-specific-input-major": pair(light.input, dark.input),
+    "--dsw-specific-bubble": pair(light.bubble, dark.bubble),
+
+    /* 代码块：纸的二层与三层，不引入第三种色相 */
+    "--dsw-alias-markdown-code-block": pair(light.layer2, dark.layer1),
+    "--dsw-alias-markdown-inline-code": pair(light.layer3, dark.layer3),
+
+    /* 滚动条：墨色压到低透明度 */
+    "--dsw-alias-scrollbar-bg-l1": pair(inked(light.text, 0.22), inked(dark.text, 0.28)),
+    "--dsw-alias-scrollbar-bg-l2": pair(inked(light.text, 0.22), inked(dark.text, 0.28)),
+    "--dsw-alias-scrollbar-hover-l1": pair(inked(light.text, 0.34), inked(dark.text, 0.42)),
+    "--dsw-alias-scrollbar-hover-l2": pair(inked(light.text, 0.34), inked(dark.text, 0.42)),
+
+    ...SHADOW,
+  };
+}
+
+/** 当前季节的完整令牌表；index.ts 在换季时重放一次。 */
+export function tokenTableFor(season: Season): TokenTable {
+  return tokenTable(SEASON_SKINS[season]);
+}
+
+/** 兼容旧测试/旧引用的默认表：春。 */
+export const TOKENS = tokenTableFor("spring");
+
+/** 输入框着色器要的当季品牌色；用 sRGB 0..1 三元组，避免运行时解析 CSS 颜色。 */
+export function seasonAccent(season: Season, dark: boolean): [number, number, number] {
+  const [r, g, b] = channels(SEASON_SKINS[season][dark ? "dark" : "light"].brand);
+  return [r / 255, g / 255, b / 255];
+}

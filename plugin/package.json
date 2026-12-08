@@ -1,8 +1,8 @@
 {
-  "name": "dsh-theme-ink-light",
+  "name": "dsh-theme-siji",
   "version": "0.1.0",
   "private": true,
-  "description": "墨光 Ink & Light — DeepSeek Harness Web 主题插件：玻璃与光 × 纸与墨，另有渲染层自检条与光学叠层。",
+  "description": "四时 Siji：DeepSeek Harness Web 四季主题，提供自动换季、明暗配色、WebGPU 天气与磨砂玻璃输入框。",
   "type": "module",
   "main": "index.js",
   "exports": {
@@ -26,7 +26,8 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/chnanxu/dsh-theme-ink-light.git"
+    "url": "git+https://github.com/chnanxu/dsh-theme-ink-light.git",
+    "directory": "plugin"
   },
   "homepage": "https://github.com/chnanxu/dsh-theme-ink-light#readme",
   "bugs": {

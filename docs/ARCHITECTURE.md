@@ -1,0 +1,29 @@
+# 实现与维护约束
+
+## 季节与令牌
+
+`season.ts` 是季节状态的唯一来源。本地月份映射到春夏秋冬，也可手动锁定；只把选择保存到 `siji.season`。明暗偏好由宿主主题服务管理。`tokens.ts` 提供四季配色、33 对宿主语义令牌及独立的 composer 玻璃配色，状态色跨季不变。
+
+## 两张表面，一个 GPU
+
+世界天气与输入卡各持一张 canvas、Surface、Effect，共用 GPU device 和 30fps 帧循环，DPR 上限为 2。两种效果预编译完成后才开始绘制；页面隐藏暂停，减少动态效果时使用固定时刻的静帧并停止指针反射跟随。DOM 重挂时复用画布和上下文。
+
+世界画布挂到 composer seat 内，坐标与尺寸来自会话滚动容器的 `clientWidth/clientHeight`，原点为其 rect 加 `clientLeft/clientTop`。**不能改用外部 content 的 border box**：滚动条和外边距会产生横向溢出，再导致触底时高度持续增长、输入区抖动。
+
+输入卡使用局部坐标，内侧 16px 后 GPU 材质 alpha 为零。真实 DOM 内容的透视由半透明底和 `backdrop-filter` 完成，vgpu 负责凝露、月光倒映、纤维、霜晶与边缘反射；它不直接采样 DOM。CSS 天气层使用 normal 混合，暗色 screen 混合会在 Chromium 中使后方文字绕过玻璃模糊。
+
+拿不到 WebGPU 时撤下两张空画布，保留 CSS 天气与玻璃。没有背景模糊支持或用户选择减少透明效果时使用实色卡面。
+
+## 宿主布局归属
+
+**不要给 composer seat 写行内 position。** 新会话 hero 阶段与首次发送后的 active 阶段保留同一 DOM，宿主通过 CSS 从普通布局切为 sticky；行内 relative 会阻止这次切换，表现为首次发送卡在居中输入框、重切会话才恢复。只用零优先级 `:where()` 提供定位默认值，并监听阶段与会话属性同步几何。
+
+统计区通过 `data-composer-dock` 与 `data-composer-stat` 统一外观，不移动宿主按钮或替换其 portal 弹窗。预留统计行高度，避免异步读数到达时顶动输入区。
+
+季节按钮仍注册在 `sidebar.footer.action`，通过可撤销标记和 ResizeObserver 在账户右侧留位，窄侧栏上下排列。不要给账户祖先添加 `container-type` 或尺寸隔离，否则会改变 fixed 设置面板的包含块。
+
+## 构建契约
+
+宿主只通过 `window.__ModuleLoader__.load({ id, factory })` 加载客户端，factory 的外部依赖只有宿主提供的 React。vgpu 打入客户端，WGSL 由 `@vgpu/wgsl/prepare` 在构建期预编译。
+
+**不要逐行缩进打包后的 JS 文本**：它包含内联 WGSL，缩进会改变字符串字节并破坏 sourceChecksum。产物契约测试验证快照保持字节一致。`bun run verify:build` 同时检查着色器快照和两个插件产物。

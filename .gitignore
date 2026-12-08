@@ -1,12 +1,9 @@
 node_modules/
+.cache/
+dist/
 .DS_Store
 *.log
-/tmp/
 *.tgz
-
-# 验证脚本的临时产物
-tools/*.out
-tools/*.err
-
-# 本地导出/构建缓存
-.cache/
+.env
+.env.*
+!.env.example

@@ -23,9 +23,20 @@ import type { ReactElement } from "react";
 /** 清理函数：`ctx.effect` 的返回值。 */
 export type Disposable = () => void;
 
+export type ThemePreference = "light" | "dark" | "system";
+
+export interface ThemeSnapshot {
+  /** 当前偏好；实际生效的明暗还要看系统。 */
+  readonly preference: ThemePreference;
+}
+
 export interface ThemeService {
   /** 注册一层令牌覆盖；同 source 再次调用会整层替换。 */
   overrideTokens(source: string, tokens: TokenTable): Disposable;
+  /** 宿主当前明暗偏好。 */
+  getTheme(): ThemeSnapshot;
+  /** 写入宿主设置作用域，刷新后仍然保留。 */
+  setTheme(id: ThemePreference): void;
 }
 
 export interface SlotRegistration {
@@ -48,6 +59,7 @@ export interface SlotsService {
 export interface ClientContext {
   /** 效果随 entry 生命周期装卸；返回值负责清理。 */
   effect(effect: () => void | Disposable): Disposable;
+  on(event: string, listener: (...args: unknown[]) => void): Disposable;
   readonly theme: ThemeService;
   readonly slots: SlotsService;
 }

@@ -1,193 +1,369 @@
 /**
- * 渲染层自检条。
+ * 用户入口旁的「四时」控件。
  *
- * 挂在 `conversation.composer.dock` 里（list / session 作用域），
- * 职责只有一个：告诉使用者当前样式层落在 CSS 还是 WebGPU。
- * 它同时是 T2 光学层将来的挂载锚点——canvas 会插在这条带与 composer 之间。
+ * 展开时在用户入口右侧，侧栏收成 56px 时上下排列；点开才出现季节与明暗。
  *
- * 动效只碰 transform / opacity：WAAPI 的这两类属性走合成器，
- * 不在主线程重排，也因此全程不需要常驻 will-change。
+ * 菜单用 fixed 定位，因为侧栏本身可能 `overflow: hidden`；位置按触发按钮的
+ * 实时 rect 计算，滚动、缩放窗口时跟随。键盘：↑/↓/Home/End 在选项间移动，
+ * Esc 关闭并把焦点还给触发按钮，点外关闭。
  */
 
-// 经典 JSX 运行时（tsconfig 里 `jsx: "react"`）：只产生 `require("react")` 这一个
-// 说明符。换成自动运行时会产生 `require("react/jsx-runtime")`，而宿主的模块表
-// 只认宿主自己提供的那份 `react`，子路径会解析失败。
 import * as React from "react";
+import { installControlsPlacement } from "./controls-placement";
+import {
+  SEASONS,
+  SEASON_ORDER,
+  getSeasonState,
+  setSeasonMode,
+  subscribeSeason,
+  type Season,
+} from "./season";
+import { THEME_OPTIONS, normalizeThemePreference, themePreferenceLabel } from "./theme";
+import type { Disposable, ThemePreference, ThemeService } from "./types";
 
-import { probeAdapter, type AdapterState } from "./gpu";
-import { OPTICS_ID } from "./optics";
+/* -------------------------------------------------------------------------- */
+/* 宿主注入面                                                                  */
+/* -------------------------------------------------------------------------- */
 
-const CELL_COUNT = 12;
-const CELL_STAGGER_MS = 18;
-const PULSE_DURATION_MS = 900;
-const SWEEP_DURATION_MS = 260;
-const PRESS_DURATION_MS = 180;
-
-const SWEEP_EASING = "cubic-bezier(0.2, 0, 0, 1)";
-const PRESS_EASING = "cubic-bezier(0.34, 1.56, 0.64, 1)";
-
-function prefersReducedMotion(): boolean {
-  try {
-    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  } catch {
-    return false;
-  }
+export interface ControlsFace {
+  readonly theme: ThemeService;
+  readonly onThemeChange: (listener: () => void) => Disposable;
 }
 
-function chipText(adapter: AdapterState): string {
-  switch (adapter) {
-    case "ok":
-      return "webgpu ✓";
-    case "none":
-      return "webgpu ✗";
-    default:
-      return "webgpu …";
-  }
-}
+/* -------------------------------------------------------------------------- */
+/* 小图标                                                                      */
+/* -------------------------------------------------------------------------- */
 
-type ShaderState = "on" | "missing" | "error" | "off";
-
-/** data-ink-shader 由光学层写入：on 已挂载、missing 找不到输入框、error 起不来。 */
-function readShaderState(): ShaderState {
-  const value = document.documentElement.dataset.inkShader;
-  if (value === "on" || value === "missing" || value === "error") return value;
-  return "off";
-}
-
-function shaderLabel(state: ShaderState): string {
-  switch (state) {
-    case "on":
-      return "✓";
-    case "missing":
-      return "无表面";
-    case "error":
-      return "✗";
-    default:
-      return "…";
-  }
-}
-
-function chipState(adapter: AdapterState): "yes" | "no" | "idle" {
-  if (adapter === "ok") return "yes";
-  if (adapter === "none") return "no";
-  return "idle";
-}
-
-export function InkBand() {
-  const [pulsing, setPulsing] = React.useState(false);
-  const [adapter, setAdapter] = React.useState<AdapterState>("checking");
-  const [shader, setShader] = React.useState<ShaderState>("off");
-  const buttonRef = React.useRef<HTMLButtonElement | null>(null);
-
-  // 只探一次；卸载后不再写状态，也不留计时器。
-  React.useEffect(() => {
-    let alive = true;
-
-    void probeAdapter().then((result) => {
-      if (!alive) return;
-      setAdapter(result);
-      const optics = document.getElementById(OPTICS_ID);
-      if (optics !== null) optics.dataset.inkWebgpuAdapter = result;
-    });
-
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  // 光学层是异步挂载的：每秒读一次宿主标记，直到拿到确定结果就停。
-  React.useEffect(() => {
-    if (shader === "on" || shader === "missing" || shader === "error") return;
-    const timer = window.setInterval(() => {
-      const next = readShaderState();
-      if (next !== "off") setShader(next);
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [shader]);
-
-  // 阶梯点亮是瞬态，自己走回静息。
-  React.useEffect(() => {
-    if (!pulsing) return undefined;
-    const timer = window.setTimeout(() => setPulsing(false), PULSE_DURATION_MS);
-    return () => window.clearTimeout(timer);
-  }, [pulsing]);
-
-  // 签名动效：朱砂扫光 + 按压回弹，监听器与动画都在 cleanup 里收回。
-  React.useEffect(() => {
-    const button = buttonRef.current;
-    const sweep = button?.querySelector<HTMLSpanElement>(".ink-sweep");
-    if (button === null || !sweep) return undefined;
-
-    let sweepAnimation: Animation | null = null;
-    let pressAnimation: Animation | null = null;
-
-    const handlePointerDown = () => {
-      if (prefersReducedMotion()) return;
-
-      sweepAnimation?.cancel();
-      pressAnimation?.cancel();
-
-      sweepAnimation = sweep.animate(
-        [
-          { transform: "translateX(-100%)", opacity: 0 },
-          { transform: "translateX(-40%)", opacity: 0.9, offset: 0.42 },
-          { transform: "translateX(100%)", opacity: 0 },
-        ],
-        { duration: SWEEP_DURATION_MS, easing: SWEEP_EASING },
-      );
-
-      pressAnimation = button.animate([{ transform: "scale(0.965)" }, { transform: "scale(1)" }], {
-        duration: PRESS_DURATION_MS,
-        easing: PRESS_EASING,
-      });
-    };
-
-    button.addEventListener("pointerdown", handlePointerDown);
-    return () => {
-      button.removeEventListener("pointerdown", handlePointerDown);
-      sweepAnimation?.cancel();
-      pressAnimation?.cancel();
-    };
-  }, []);
-
-  const startPulse = React.useCallback(() => setPulsing(true), []);
-
-  const cells = Array.from({ length: CELL_COUNT }, (_, index) => (
-    <span
-      key={index}
-      className="ink-cell"
-      style={{
-        transitionDelay: `${pulsing ? index * CELL_STAGGER_MS : (CELL_COUNT - 1 - index) * 14}ms`,
-      }}
-    />
-  ));
-
+function SeasonPip({ season }: { season: Season }) {
   return (
-    <div data-ink-band="" data-phase={pulsing ? "running" : "idle"}>
-      <span className="ink-cells">{cells}</span>
-      <span className="ink-label">
-        样式层 <b>{adapter === "ok" ? "WebGPU" : "CSS"}</b>
-      </span>
-      <span className="ink-grow" />
-      <span
-        className="ink-chip"
-        data-state={chipState(adapter)}
-        title="navigator.gpu.requestAdapter()"
-      >
-        {chipText(adapter)}
-      </span>
-      <span
-        className="ink-chip"
-        data-state={shader === "on" ? "yes" : shader === "error" ? "no" : "idle"}
-        title="输入框光学层：documentElement.dataset.inkShader"
-      >
-        光 {shaderLabel(shader)}
-      </span>
-      <span className="ink-grow" />
-      <button ref={buttonRef} type="button" className="ink-btn" onClick={startPulse}>
-        <span className="ink-sweep" />
-        演示
-      </button>
-    </div>
+    <span className="siji-band__pip" aria-hidden="true">
+      {SEASONS[season].label}
+    </span>
   );
+}
+
+function ThemeIcon({ id }: { id: ThemePreference }) {
+  if (id === "light") {
+    return (
+      <svg
+        viewBox="0 0 16 16"
+        aria-hidden="true"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.25"
+        strokeLinecap="round"
+      >
+        <circle cx="8" cy="8" r="3" />
+        <path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" />
+      </svg>
+    );
+  }
+  if (id === "dark") {
+    return (
+      <svg viewBox="0 0 16 16" aria-hidden="true" fill="none">
+        <path d="M13.2 10.1A5.6 5.6 0 0 1 5.9 2.8 5.6 5.6 0 1 0 13.2 10.1Z" fill="currentColor" />
+      </svg>
+    );
+  }
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.25"
+    >
+      <circle cx="8" cy="8" r="5.4" />
+      <path d="M8 2.6a5.4 5.4 0 0 1 0 10.8V2.6Z" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* 组件                                                                        */
+/* -------------------------------------------------------------------------- */
+
+const MENU_MIN_WIDTH = 252;
+const MENU_MAX_WIDTH = 280;
+
+const SEASON_HINT: Record<Season, string> = {
+  spring: "3–5 月",
+  summer: "6–8 月",
+  autumn: "9–11 月",
+  winter: "12–2 月",
+};
+
+interface MenuAnchor {
+  readonly left: number;
+  readonly bottom: number;
+  readonly width: number;
+}
+
+export function createSijiControls(face: ControlsFace) {
+  return function SijiControls() {
+    const [state, setState] = React.useState(() => getSeasonState());
+    const [themePreference, setThemePreference] = React.useState<ThemePreference>(() =>
+      normalizeThemePreference(face.theme.getTheme().preference),
+    );
+    const [open, setOpen] = React.useState(false);
+    const [anchor, setAnchor] = React.useState<MenuAnchor | null>(null);
+    const rootRef = React.useRef<HTMLDivElement | null>(null);
+    const triggerRef = React.useRef<HTMLButtonElement | null>(null);
+    const menuRef = React.useRef<HTMLDivElement | null>(null);
+
+    React.useLayoutEffect(() => {
+      const root = rootRef.current;
+      return root ? installControlsPlacement(root) : undefined;
+    }, []);
+
+    React.useEffect(() => subscribeSeason(() => setState(getSeasonState())), []);
+
+    React.useEffect(() => {
+      const sync = () =>
+        setThemePreference(normalizeThemePreference(face.theme.getTheme().preference));
+      sync();
+      return face.onThemeChange(sync);
+    }, []);
+
+    React.useLayoutEffect(() => {
+      if (!open) {
+        setAnchor(null);
+        return;
+      }
+      const place = () => {
+        const rect = triggerRef.current?.getBoundingClientRect();
+        if (!rect) return;
+        const width = Math.min(
+          MENU_MAX_WIDTH,
+          Math.max(MENU_MIN_WIDTH, rect.width + 224),
+          Math.max(160, window.innerWidth - 16),
+        );
+        const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8));
+        setAnchor({
+          left,
+          bottom: Math.max(8, window.innerHeight - rect.top + 8),
+          width,
+        });
+      };
+      place();
+      window.addEventListener("resize", place);
+      window.addEventListener("scroll", place, true);
+      return () => {
+        window.removeEventListener("resize", place);
+        window.removeEventListener("scroll", place, true);
+      };
+    }, [open]);
+
+    React.useLayoutEffect(() => {
+      if (!open) return;
+      const menu = menuRef.current;
+      if (!menu) return;
+      // 侧栏和 composer 都可能 overflow: hidden / 自带层叠上下文。把菜单提升到
+      // top layer，fixed 坐标才不会被祖先裁掉；拿不到 Popover API 时退回普通 fixed。
+      menu.setAttribute("popover", "manual");
+      if (typeof menu.showPopover === "function") {
+        try {
+          menu.showPopover();
+        } catch {
+          // 已经在 top layer 或被宿主禁用时，保持普通 fixed。
+        }
+      }
+      return () => {
+        if (typeof menu.hidePopover === "function" && menu.matches(":popover-open")) {
+          try {
+            menu.hidePopover();
+          } catch {
+            // 已经关闭。
+          }
+        }
+      };
+    }, [open]);
+
+    React.useLayoutEffect(() => {
+      if (!open || !anchor) return;
+      const frame = window.requestAnimationFrame(() => {
+        const current = menuRef.current?.querySelector<HTMLElement>(
+          '[role="menuitemradio"][aria-checked="true"]',
+        );
+        (current ?? menuRef.current)?.focus();
+      });
+      return () => window.cancelAnimationFrame(frame);
+    }, [open, anchor]);
+
+    React.useEffect(() => {
+      if (!open) return;
+      const onPointerDown = (event: PointerEvent) => {
+        if (rootRef.current?.contains(event.target as Node)) return;
+        setOpen(false);
+      };
+      const onKeyDown = (event: KeyboardEvent) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        setOpen(false);
+        triggerRef.current?.focus();
+      };
+      document.addEventListener("pointerdown", onPointerDown, true);
+      document.addEventListener("keydown", onKeyDown);
+      return () => {
+        document.removeEventListener("pointerdown", onPointerDown, true);
+        document.removeEventListener("keydown", onKeyDown);
+      };
+    }, [open]);
+
+    const chooseSeason = (mode: "auto" | Season) => {
+      setSeasonMode(mode);
+      setOpen(false);
+      triggerRef.current?.focus();
+    };
+
+    const chooseTheme = (next: ThemePreference) => {
+      try {
+        face.theme.setTheme(next);
+        setThemePreference(next);
+      } catch (error) {
+        console.warn("[siji] 无法写入明暗偏好", error);
+      }
+      setOpen(false);
+      triggerRef.current?.focus();
+    };
+
+    const onMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+      if (
+        event.key !== "ArrowDown" &&
+        event.key !== "ArrowUp" &&
+        event.key !== "Home" &&
+        event.key !== "End"
+      ) {
+        return;
+      }
+      const items = Array.from(
+        menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]:not([disabled])') ??
+          [],
+      );
+      if (items.length === 0) return;
+      const index = items.indexOf(document.activeElement as HTMLElement);
+      let next: number;
+      if (event.key === "Home") next = 0;
+      else if (event.key === "End") next = items.length - 1;
+      else if (event.key === "ArrowDown") next = index < 0 ? 0 : (index + 1) % items.length;
+      else next = index <= 0 ? items.length - 1 : index - 1;
+      event.preventDefault();
+      items[next]?.focus();
+    };
+
+    const modeLabel = state.auto ? "跟随本地月份" : "已锁定";
+    const activeTheme = themePreferenceLabel(themePreference);
+
+    return (
+      <div
+        className="siji-band"
+        data-siji-band
+        data-season={state.season}
+        data-mode={state.auto ? "auto" : "locked"}
+        ref={rootRef}
+      >
+        <button
+          type="button"
+          className="siji-band__trigger"
+          ref={triggerRef}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-label={`四时：${state.meta.name}，${modeLabel}，明暗${activeTheme}`}
+          title="四时 · 季节与明暗"
+          onClick={() => setOpen((value) => !value)}
+        >
+          <SeasonPip season={state.season} />
+        </button>
+
+        {open ? (
+          <div
+            className="siji-band__menu"
+            role="menu"
+            aria-label="四时 · 季节与明暗"
+            ref={menuRef}
+            tabIndex={-1}
+            style={
+              anchor
+                ? { left: anchor.left, bottom: anchor.bottom, width: anchor.width }
+                : { visibility: "hidden" }
+            }
+            onKeyDown={onMenuKeyDown}
+          >
+            <div className="siji-band__menu-head">
+              <span>四时</span>
+              <span className="siji-band__menu-note">{modeLabel}</span>
+            </div>
+
+            <button
+              type="button"
+              role="menuitemradio"
+              aria-checked={state.auto}
+              className="siji-band__item"
+              data-active={state.auto ? "true" : undefined}
+              onClick={() => chooseSeason("auto")}
+            >
+              <span className="siji-band__mark" aria-hidden="true" />
+              <span className="siji-band__item-main">
+                <span className="siji-band__item-name">随四时</span>
+                <span className="siji-band__item-en">Auto</span>
+              </span>
+              <span className="siji-band__item-hint">按本地月份</span>
+            </button>
+
+            {SEASON_ORDER.map((season) => {
+              const meta = SEASONS[season];
+              const active = !state.auto && state.season === season;
+              return (
+                <button
+                  key={season}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={active}
+                  className="siji-band__item"
+                  data-active={active ? "true" : undefined}
+                  onClick={() => chooseSeason(season)}
+                >
+                  <span className="siji-band__mark" aria-hidden="true" />
+                  <span className="siji-band__item-main">
+                    <span className="siji-band__item-name">
+                      {meta.label} · {meta.name}
+                    </span>
+                    <span className="siji-band__item-en">{meta.english}</span>
+                  </span>
+                  <span className="siji-band__item-hint">{SEASON_HINT[season]}</span>
+                </button>
+              );
+            })}
+
+            <div className="siji-band__divider" role="separator" />
+
+            <div className="siji-band__section" role="group" aria-label="明暗">
+              <div className="siji-band__section-head">
+                <span>明暗</span>
+                <span className="siji-band__menu-note">{activeTheme}</span>
+              </div>
+              <div className="siji-band__themes">
+                {THEME_OPTIONS.map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={themePreference === option.id}
+                    className="siji-band__theme"
+                    title={option.hint}
+                    onClick={() => chooseTheme(option.id)}
+                  >
+                    <ThemeIcon id={option.id} />
+                    <span>{option.short}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="siji-band__foot">季节与明暗会记住</div>
+          </div>
+        ) : null}
+      </div>
+    );
+  };
 }

@@ -1,17 +1,24 @@
 {
-  "name": "dsh-theme-ink-light-workspace",
-  "private": true,
+  "name": "dsh-theme-siji",
   "type": "module",
-  "description": "墨光 Ink & Light：DSH 主题插件的源码与构建脚本（发布物在 plugin/）",
+  "description": "四时 Siji：DeepSeek Harness Web 四季主题，提供自动换季、明暗配色、WebGPU 天气与磨砂玻璃输入框。",
   "scripts": {
     "build": "bun run scripts/build-shader.ts && bun run scripts/build.ts",
     "build:shader": "bun run scripts/build-shader.ts",
+    "dev": "bun run scripts/dev.ts",
+    "dev:scroll-test": "bun tools/serve-scroll-regression.ts",
+    "verify:build": "bun run scripts/verify-build.ts",
+    "render:weather": "node tools/render-weather.mjs",
+    "verify:weather": "node tools/render-weather.mjs --verify",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
-    "format": "prettier --write \"src/**/*.{ts,tsx,css,generated.ts}\" \"scripts/**/*.ts\" \"types/**/*.d.ts\"",
-    "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"scripts/**/*.ts\" \"types/**/*.d.ts\"",
-    "check": "bun run typecheck && bun run build && bun run test && bun run format:check",
-    "verify:tokens": "sh scripts/extract-theme-css.sh && bun run scripts/verify-tokens.ts .cache/theme-css"
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check": "bun run typecheck && bun run verify:build && bun run test && bun run format:check",
+    "verify:tokens": "sh scripts/extract-theme-css.sh && bun run scripts/verify-tokens.ts .cache/theme-css",
+    "render:previews": "bun tools/render-previews.ts",
+    "verify:composer": "node tools/render-composer.mjs --verify",
+    "package": "bun run build && bun run check && bun scripts/package.ts"
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",
@@ -20,5 +27,50 @@
     "prettier": "^3.10.2",
     "typescript": "^7.0.2",
     "vgpu": "0.6.0"
+  },
+  "version": "0.1.0",
+  "main": "./plugin/index.js",
+  "exports": {
+    ".": "./plugin/index.js",
+    "./client": "./plugin/client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "plugin/",
+    "assets/",
+    "screenshots.json",
+    "CHANGELOG.md",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "dsh-theme",
+    "deepseek-harness",
+    "theme",
+    "webgpu"
+  ],
+  "author": "chnanxu",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chnanxu/dsh-theme-ink-light.git"
+  },
+  "homepage": "https://github.com/chnanxu/dsh-theme-ink-light#readme",
+  "bugs": {
+    "url": "https://github.com/chnanxu/dsh-theme-ink-light/issues"
+  },
+  "packageManager": "bun@1.4.5",
+  "dsh": {
+    "bundle": {
+      "patch": "./plugin/cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-theme"
+      ]
+    }
   }
 }

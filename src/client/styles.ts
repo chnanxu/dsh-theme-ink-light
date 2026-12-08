@@ -1,28 +1,47 @@
 /**
  * 自持样式表。
  *
- * 全部选择器落在 `[data-ink-band]` 子树与两层 `#ink-light-optics` 之上，
- * 不引用宿主类名（宿主类名是哈希的），因此宿主改版不会把这里改坏。
+ * 使用自有 data-siji-* 与宿主公开的 data-composer-* 标记，
+ * 不引用宿主的哈希类名。季节玻璃变量由同一份配色表生成。
  * 样式随 entry 卸载一并摘除，不留残渣。
  */
 
 import baseCss from "./styles/base.css";
+import { SEASON_ORDER } from "./season";
+import { COMPOSER_SKINS, SEASON_SKINS, composerGlassFill } from "./tokens";
 import type { Disposable } from "./types";
 
-export const STYLE_ID = "ink-light-style";
+export const STYLE_ID = "siji-style";
+
+export const styleText =
+  baseCss +
+  SEASON_ORDER.map((season) =>
+    (["light", "dark"] as const)
+      .map((scheme) => {
+        const skin = COMPOSER_SKINS[season][scheme];
+        const selector = scheme === "dark" ? "body[data-ds-dark-theme]" : "body";
+        return `:root[data-siji-season="${season}"] ${selector} {
+          --siji-composer-fill: ${skin.fill};
+          --siji-composer-glass: ${composerGlassFill(season, scheme === "dark")};
+          --siji-composer-edge: ${skin.edge};
+          --siji-composer-focus: ${SEASON_SKINS[season][scheme].brand};
+        }`;
+      })
+      .join("\n"),
+  ).join("\n");
 
 /** 装一张自持样式表；返回摘除函数。重复调用会复用同一节点。 */
 export function installStyle(): Disposable {
   const existing = document.getElementById(STYLE_ID);
 
   if (existing instanceof HTMLStyleElement) {
-    existing.textContent = baseCss;
+    existing.textContent = styleText;
     return () => existing.remove();
   }
 
   const element = document.createElement("style");
   element.id = STYLE_ID;
-  element.textContent = baseCss;
+  element.textContent = styleText;
   document.head.append(element);
 
   return () => element.remove();

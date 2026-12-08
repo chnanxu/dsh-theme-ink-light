@@ -1,300 +1,550 @@
 /**
- * 输入框光学层：把一块 canvas 贴在 composer 的表面上，用 vgpu 跑一层光/墨。
+ * 四季气象层与独立输入卡：共用 GPU device 和帧循环，各自持有 Surface / Effect。
  *
- * 交互与文本永远是 DOM 的事——这块 canvas 只负责「看起来」：`pointer-events: none`，
- * 作为第一个子节点插在表面背景之上、文本之下，不参与命中测试也不改变布局。
- * 找不到 composer、拿不到 WebGPU adapter、或任何一步抛错，都只是少一层皮肤，
- * 主题照常工作。
+ * 会话区是「窗外」，输入框是「案头」。世界天气画布挂在 [data-composer-seat] 里、
+ * z-index:-1：seat 自己 isolation 之后，负 z-index 子元素绘制在 seat 实色底
+ * 之上、输入框内容之下；seat 保持透明，输入卡单独对后方会话做玻璃模糊。
+ * 画布用绝对定位向上铺满 [data-conversation-scroll] 的可见视口，着色器只把中央
+ * 文本列留空，所以盖在正文上的只有页边与页顶的雾。
  *
- * 生命周期照 jizao 的 vgpu 封装来：预热编译 → 帧循环限频 → 页面不可见或滚出视口
- * 时停环 → prefers-reduced-motion 只渲一帧静态画面 → 卸载时按依赖反序释放。
+ * 生命周期：DSH 的 conversation.content 槽是 session-maybe scope，切换会话
+ * 会整体重挂 ConversationContent。这里持有唯一的 canvas 节点，用
+ * MutationObserver 发现新 DOM 后把同一张画布搬进新 seat——DOM 移动不会重建
+ * WebGPU 上下文，因此不必重新 init，也不再刷新才出现。
+ *
+ * 降级：拿不到 WebGPU、编译失败或任何一步抛错，只撤画布，保留 seat 里的
+ * CSS 气候底，主题照常工作。
  */
 
 import { effect, frame, frameLoop, init, surface } from "vgpu";
 import type { Effect, FrameLoopHandle, Gpu, Surface } from "vgpu";
 
+import { createComposerSurface } from "./composer-surface";
+import { getSeasonState, subscribeSeason, type Season } from "./season";
 import { composerShader } from "./shaders/composer.generated";
+import { seasonAccent } from "./tokens";
 import type { Disposable } from "./types";
 
-const CANVAS_ATTR = "data-ink-composer-canvas";
-const MAX_DPR = 2;
+type Rgb = readonly [number, number, number];
+
+const WORLD_CANVAS_ATTR = "data-siji-world-canvas";
+const WORLD_WEATHER_ATTR = "data-siji-weather";
 const TARGET_FPS = 30;
-const ATTACH_RETRY_MS = 400;
-const ATTACH_GIVE_UP_MS = 10_000;
+const RETRY_MS = 500;
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
-const ACCENT: readonly [number, number, number] = [0.42, 0.53, 0.92];
+
+const SEASON_INDEX: Record<Season, number> = {
+  spring: 0,
+  summer: 1,
+  autumn: 2,
+  winter: 3,
+};
+
+/** 每季的气候标量：强度决定「天气有多重」，干燥度给秋的毛口留出差异。 */
+const CLIMATE: Record<Season, { intensity: number; dryness: number }> = {
+  spring: { intensity: 0.92, dryness: 0.15 },
+  summer: { intensity: 0.95, dryness: 0.1 },
+  autumn: { intensity: 0.86, dryness: 0.72 },
+  winter: { intensity: 0.9, dryness: 0.05 },
+};
 
 interface LiveState {
-  focus: number;
-  focusTarget: number;
-  energy: number;
-  pointerX: number;
-  pointerY: number;
-  pointerOn: number;
+  season: Season;
+  accentLight: Rgb;
+  accentDark: Rgb;
 }
 
-interface Resources {
-  gpu: Gpu | null;
+/** 一个会话列：画布挂进 seat，几何取滚动视口，正文与输入框同属这一列。 */
+interface WorldHosts {
+  readonly content: HTMLElement;
+  readonly scroll: HTMLElement;
+  readonly seat: HTMLElement;
+  readonly card: HTMLElement;
+  /** 找不到 seat 时退回 content 本身，天气仍铺满会话列。 */
+  readonly fallback: boolean;
+}
+
+interface World {
+  readonly canvas: HTMLCanvasElement;
+  readonly weather: HTMLElement;
+  readonly dpr: number;
+  /** 降级后不再往 DOM 里塞空白画布，只留 CSS 气候底。 */
+  drawable: boolean;
+  hosts: WorldHosts | null;
+  /** 上一次挂载对宿主元素做的内联样式改动的撤销函数。 */
+  restyle: (() => void) | null;
+  /** 输入框顶沿相对画布顶部的 CSS px；0 表示未知。 */
+  composerTop: number;
+  /** 文本列几何，单位 CSS px；0 表示宿主没给出，着色器回退估算。 */
+  textHalf: number;
+  textCenter: number;
+  /** 输入卡相对表面的 xy / 宽高，用来把窗霜固定在真实卡片边缘。 */
+  composer: [number, number, number, number];
+  geometryKey: string;
   target: Surface | null;
   shader: Effect | null;
-  loop: FrameLoopHandle | null;
+  /** 同步几何；返回这一帧是否可以绘制。 */
+  sync(): boolean;
+  uniforms(seconds: number): Record<string, number[]>;
 }
 
-/**
- * composer 的表面：从输入区往上找第一个「圆角、够高、够宽」的祖先。
- * 不认任何宿主类名——那些是哈希过的，换版本就变。
- */
-function findComposerSurface(): HTMLElement | null {
-  const field = document.querySelector<HTMLElement>(
-    'textarea, [contenteditable="true"], [role="textbox"]',
-  );
-  if (!field) return null;
-
-  let node: HTMLElement | null = field;
-  for (let depth = 0; depth < 7 && node; depth += 1) {
-    const style = getComputedStyle(node);
-    const radius = Number.parseFloat(style.borderTopLeftRadius);
-    const rect = node.getBoundingClientRect();
-    if (radius >= 6 && rect.height >= 28 && rect.width >= 160) return node;
-    node = node.parentElement;
+function findWorldHosts(): WorldHosts | null {
+  const contents = document.querySelectorAll<HTMLElement>("[data-conversation-content]");
+  for (let index = contents.length - 1; index >= 0; index -= 1) {
+    const content = contents[index];
+    if (!content || !content.isConnected) continue;
+    const card = content.querySelector<HTMLElement>("[data-composer-card]");
+    if (!card) continue;
+    const rect = card.getBoundingClientRect();
+    if (rect.width < 160 || rect.height < 28) continue;
+    const seat = card.closest<HTMLElement>("[data-composer-seat]") ?? content;
+    const scroll = content.querySelector<HTMLElement>("[data-conversation-scroll]") ?? content;
+    return { content, scroll, seat, card, fallback: seat === content };
   }
-
-  // 圆角祖先找不到时退到输入区本身：宁可光斑小一圈，也不要整层缺席。
-  return field;
+  return null;
 }
 
 function prefersReducedMotion(): boolean {
   return window.matchMedia(REDUCED_MOTION).matches;
 }
 
-const ENERGY_DECAY_PER_SECOND = 1.9;
-const FOCUS_LERP_PER_SECOND = 9;
-
-/** 能量随时间衰减、聚焦值缓动追近目标：动画靠时间推，不靠事件硬切。 */
-function stepState(state: LiveState, deltaSeconds: number): void {
-  const dt = Math.min(Math.max(deltaSeconds, 0), 0.1);
-  state.energy = Math.max(0, state.energy - dt * ENERGY_DECAY_PER_SECOND);
-  const target = state.focusTarget;
-  state.focus += (target - state.focus) * Math.min(1, dt * FOCUS_LERP_PER_SECOND);
+function isDarkTheme(): boolean {
+  return document.body.hasAttribute("data-ds-dark-theme");
 }
 
-function buildUniforms(host: HTMLElement, state: LiveState, seconds: number) {
-  const rect = host.getBoundingClientRect();
-  const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
-  const darkness = document.body.hasAttribute("data-ds-dark-theme") ? 1 : 0;
-  return {
-    viewport: [Math.max(rect.width, 1), Math.max(rect.height, 1), dpr, seconds],
-    motion: [state.focus, state.energy, darkness, state.pointerOn],
-    pointer: [state.pointerX, state.pointerY, 0, 0],
-    accent: [ACCENT[0], ACCENT[1], ACCENT[2], 1],
-  };
+function clampDpr(max: number): number {
+  return Math.min(window.devicePixelRatio || 1, max);
 }
 
-/** 把固定定位的画布对齐到表面矩形；位置在每帧与尺寸变化时同步。 */
-function syncGeometry(canvas: HTMLCanvasElement, host: HTMLElement): void {
-  const rect = host.getBoundingClientRect();
-  const style = canvas.style;
-  style.width = `${Math.max(rect.width, 1)}px`;
-  style.height = `${Math.max(rect.height, 1)}px`;
-  style.left = `${rect.left}px`;
-  style.top = `${rect.top}px`;
+/** 文本列：读宿主已解析的 --dsh-chat-content-width，算半宽与中心。 */
+function measureText(world: World, hosts: WorldHosts, width: number): void {
+  const raw = getComputedStyle(hosts.content).getPropertyValue("--dsh-chat-content-width");
+  const parsed = Number.parseFloat(raw);
+  const pixels = Math.max(width, 200);
+  const center = pixels * 0.5;
+  const half = Number.isFinite(parsed) && parsed > 200 ? parsed * 0.5 : 0;
+  world.textHalf = half > 0 ? Math.min(half, center - 12) : 0;
+  world.textCenter = center;
+  world.canvas.dataset.textHalf = world.textHalf.toFixed(1);
+  world.canvas.dataset.textCenter = world.textCenter.toFixed(1);
 }
 
-/**
- * 光学层画在视口层而不是表面内部：宿主表面通常是 isolate 的层叠上下文，
- * 里面还有自己带底色的子节点，塞进去的光很容易被盖住或裁掉。挂在 body 上
- * 用 pointer-events: none 盖住同一块矩形，既不会被遮住，也不吃任何点击。
- */
-async function attach(host: HTMLElement): Promise<Disposable> {
+function createWorld(state: LiveState): World {
   const canvas = document.createElement("canvas");
-  canvas.setAttribute(CANVAS_ATTR, "");
+  canvas.setAttribute(WORLD_CANVAS_ATTR, "");
+  canvas.setAttribute("aria-hidden", "true");
 
-  canvas.style.borderRadius = getComputedStyle(host).borderRadius || "inherit";
-  document.body.appendChild(canvas);
-  syncGeometry(canvas, host);
+  const weather = document.createElement("div");
+  weather.setAttribute(WORLD_WEATHER_ATTR, "");
+  weather.dataset.season = getSeasonState().season;
+  weather.setAttribute("aria-hidden", "true");
 
-  const res: Resources = { gpu: null, target: null, shader: null, loop: null };
-  const state: LiveState = {
-    focus: 0,
-    focusTarget: 0,
-    energy: 0,
-    pointerX: 0.5,
-    pointerY: 0.6,
-    pointerOn: 0,
+  for (const element of [weather, canvas]) {
+    element.style.position = "absolute";
+    element.style.pointerEvents = "none";
+  }
+  weather.style.zIndex = "-2";
+  canvas.style.zIndex = "-1";
+
+  const world: World = {
+    canvas,
+    weather,
+    dpr: clampDpr(2),
+    drawable: true,
+    hosts: null,
+    restyle: null,
+    composerTop: 0,
+    textHalf: 0,
+    textCenter: 0,
+    composer: [0, 0, 0, 0],
+    geometryKey: "",
+    target: null,
+    shader: null,
+    sync: () => {
+      const hosts = world.hosts;
+      if (!hosts || !hosts.content.isConnected || !hosts.seat.isConnected) return false;
+      const scrollRect = hosts.scroll.getBoundingClientRect();
+      const seatRect = hosts.seat.getBoundingClientRect();
+      const cardRect = hosts.card.getBoundingClientRect();
+      // 外层 content 包含滚动条和 2px 外边距，不能拿来给滚动容器内的画布定宽。
+      // 多出的宽度会生成横向滚动条，压低 sticky seat；每次到底再把画布对齐
+      // 外层高度，又会给 scrollHeight 加一条滚动条的高度，形成持续滚动/抖动。
+      // client 尺寸排除边框、滚动条；clientLeft/Top 同时兼容 RTL 左侧滚动条。
+      const viewportLeft = scrollRect.left + hosts.scroll.clientLeft;
+      const viewportTop = scrollRect.top + hosts.scroll.clientTop;
+      const left = Math.round(viewportLeft - seatRect.left);
+      const top = Math.round(viewportTop - seatRect.top);
+      const width = hosts.scroll.clientWidth;
+      const height = hosts.scroll.clientHeight;
+      if (width < 80 || height < 80) return false;
+      const composerTop = Math.max(0, Math.min(height, Math.round(seatRect.top - viewportTop)));
+      const cardLeft = Math.round(cardRect.left - viewportLeft);
+      const cardTop = Math.round(cardRect.top - viewportTop);
+      const cardWidth = Math.round(cardRect.width);
+      const cardHeight = Math.round(cardRect.height);
+      const key = `${left}|${top}|${width}|${height}|${composerTop}|${cardLeft}|${cardTop}|${cardWidth}|${cardHeight}`;
+      if (key !== world.geometryKey) {
+        world.geometryKey = key;
+        for (const element of [weather, canvas]) {
+          element.style.left = `${left}px`;
+          element.style.top = `${top}px`;
+          element.style.width = `${width}px`;
+          element.style.height = `${height}px`;
+        }
+        world.composerTop = composerTop;
+        world.composer = [cardLeft, cardTop, cardWidth, cardHeight];
+        canvas.dataset.composerTop = composerTop.toFixed(0);
+        measureText(world, hosts, width);
+      }
+      return world.drawable && canvas.isConnected;
+    },
+    uniforms: (seconds) => {
+      const width = Math.max(world.canvas.clientWidth, 1);
+      const height = Math.max(world.canvas.clientHeight, 1);
+      const darkness = isDarkTheme() ? 1 : 0;
+      const climate = CLIMATE[state.season];
+      const accent = darkness > 0.5 ? state.accentDark : state.accentLight;
+      return {
+        viewport: [width, height, world.dpr, seconds],
+        motion: [0, 0, darkness, world.composerTop],
+        pointer: [0.5, 0.5, world.textHalf, world.textCenter],
+        accent: [accent[0], accent[1], accent[2], 1],
+        climate: [SEASON_INDEX[state.season], climate.intensity, climate.dryness, 1],
+        composer: world.composer,
+      };
+    },
   };
-  let lastTick = performance.now();
-  let resizeObserver: ResizeObserver | null = null;
-  let intersectionObserver: IntersectionObserver | null = null;
-  let onScreen = true;
+  return world;
+}
+
+/** 只补叠层隔离。定位由宿主阶段样式和低优先级 CSS 默认值决定，不能写行内 position。 */
+function isolate(element: HTMLElement): () => void {
+  const computed = getComputedStyle(element);
+  const changedIsolation = computed.isolation !== "isolate";
+  if (changedIsolation) element.style.isolation = "isolate";
+  return () => {
+    if (changedIsolation) element.style.isolation = "";
+  };
+}
+
+function mountWorld(world: World, hosts: WorldHosts): void {
+  const host = hosts.fallback ? hosts.content : hosts.seat;
+  world.restyle?.();
+  world.restyle = isolate(host);
+  host.appendChild(world.weather);
+  if (world.drawable) host.appendChild(world.canvas);
+  world.hosts = hosts;
+  world.geometryKey = "";
+  world.sync();
+}
+
+/** 四季气象层：找不到会话列就每 500ms 再试，找到后由 MutationObserver 接管。 */
+export function installSeasonSurfaces(
+  onThemeChange?: (listener: () => void) => Disposable,
+): Disposable {
+  if (typeof document === "undefined") return () => {};
+
+  const state: LiveState = {
+    season: getSeasonState().season,
+    accentLight: seasonAccent(getSeasonState().season, false),
+    accentDark: seasonAccent(getSeasonState().season, true),
+  };
+  const world = createWorld(state);
+  const composer = createComposerSurface();
+
+  let disposed = false;
+  let ready = false;
+  let gpu: Gpu | null = null;
+  let loop: FrameLoopHandle | null = null;
+  let observer: MutationObserver | null = null;
+  let resize: ResizeObserver | null = null;
+  let retry = 0;
+  let frameRequest = 0;
+  let reduced = prefersReducedMotion();
+  let visible = document.visibilityState === "visible";
+  let unsubscribeSeason: (() => void) | null = null;
+  let unsubscribeTheme: Disposable | null = null;
 
   const stopLoop = () => {
-    res.loop?.stop();
-    res.loop = null;
+    loop?.stop();
+    loop = null;
   };
+
+  const drawStatic = () => {
+    const target = world.target;
+    const shader = world.shader;
+    if (!ready || !gpu || !target || !shader) return;
+    if (!world.sync()) return;
+    const seconds = reduced ? 12 : performance.now() / 1000;
+    shader.set({ params: world.uniforms(seconds) });
+    void frame(gpu, (f) => {
+      f.pass(target, shader);
+      composer.draw(f, state.season, isDarkTheme(), seconds, reduced);
+    });
+  };
+
   const startLoop = () => {
-    if (res.loop || !res.gpu || !res.shader || !res.target) return;
-    if (prefersReducedMotion()) return;
-    const { gpu, shader, target } = res;
-    res.loop = frameLoop(
+    if (disposed || !ready || loop || reduced || !visible) return;
+    if (!gpu || !world.target || !world.shader) return;
+    if (!world.hosts || !world.canvas.isConnected) return;
+    loop = frameLoop(
       gpu,
       (f) => {
-        const now = performance.now();
-        stepState(state, (now - lastTick) / 1000);
-        lastTick = now;
-        syncGeometry(canvas, host);
-        shader.set({ params: buildUniforms(host, state, now / 1000) });
+        const target = world.target;
+        const shader = world.shader;
+        if (!target || !shader) return;
+        if (!world.sync()) return;
+        const seconds = performance.now() / 1000;
+        shader.set({ params: world.uniforms(seconds) });
         f.pass(target, shader);
+        composer.draw(f, state.season, isDarkTheme(), seconds, reduced);
       },
       { fps: TARGET_FPS },
     );
   };
-  const release = () => {
-    stopLoop();
-    res.shader?.dispose();
-    res.shader = null;
-    res.target?.dispose();
-    res.target = null;
-    res.gpu?.dispose();
-    res.gpu = null;
-    canvas.remove();
-  };
 
-  try {
-    const gpu = await init();
-    res.gpu = gpu;
-    const target = surface(gpu, canvas, {
-      alphaMode: "premultiplied",
-      clearColor: [0, 0, 0, 0],
-      dpr: [1, MAX_DPR],
-      label: "ink-composer",
-    });
-    res.target = target;
-    const shader = effect(gpu, composerShader, {
-      label: "ink-composer",
-      blend: "premultiplied",
-      set: { params: buildUniforms(host, state, performance.now() / 1000) },
-    });
-    res.shader = shader;
-    await shader.compile(target);
-    document.documentElement.dataset.inkShader = "on";
-
-    resizeObserver = new ResizeObserver(() => {
-      syncGeometry(canvas, host);
-      shader.set({ params: buildUniforms(host, state, performance.now() / 1000) });
-    });
-    resizeObserver.observe(host);
-
-    if (prefersReducedMotion()) {
-      // 不转动画：只画一帧定格的画面，保留质感但不占帧率。
-      frame(gpu, (f) => {
-        f.pass(target, shader);
-      });
-      canvas.setAttribute("data-static", "");
-    } else {
-      startLoop();
-    }
-
-    intersectionObserver = new IntersectionObserver(
-      (entries) => {
-        const entry = entries[0];
-        onScreen = entry ? entry.isIntersecting : true;
-        if (onScreen && document.visibilityState === "visible") startLoop();
-        else stopLoop();
-      },
-      { rootMargin: "96px 0px" },
-    );
-    intersectionObserver.observe(host);
-
-    const onVisibility = () => {
-      if (document.visibilityState === "visible" && onScreen) startLoop();
-      else stopLoop();
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-
-    const onFocusIn = () => {
-      state.focusTarget = 1;
-    };
-    const onFocusOut = () => {
-      state.focusTarget = 0;
-    };
-    const onInput = () => {
-      state.energy = Math.min(1, state.energy + 0.6);
-    };
-    const onPointerMove = (event: PointerEvent) => {
-      const rect = host.getBoundingClientRect();
-      if (rect.width < 1 || rect.height < 1) return;
-      state.pointerX = (event.clientX - rect.left) / rect.width;
-      state.pointerY = (event.clientY - rect.top) / rect.height;
-      state.pointerOn = 1;
-    };
-    const onPointerLeave = () => {
-      state.pointerOn = 0;
-    };
-
-    host.addEventListener("focusin", onFocusIn);
-    host.addEventListener("focusout", onFocusOut);
-    host.addEventListener("input", onInput, true);
-    host.addEventListener("pointermove", onPointerMove);
-    host.addEventListener("pointerleave", onPointerLeave);
-
-    return () => {
-      document.removeEventListener("visibilitychange", onVisibility);
-      host.removeEventListener("focusin", onFocusIn);
-      host.removeEventListener("focusout", onFocusOut);
-      host.removeEventListener("input", onInput, true);
-      host.removeEventListener("pointermove", onPointerMove);
-      host.removeEventListener("pointerleave", onPointerLeave);
-      intersectionObserver?.disconnect();
-      intersectionObserver = null;
-      resizeObserver?.disconnect();
-      resizeObserver = null;
-      release();
-    };
-  } catch (error) {
-    release();
-    throw error;
-  }
-}
-
-/** 输入框光学层：找不到表面就慢慢放弃，绝不阻塞主题。 */
-export function installComposerSurface(): Disposable {
-  // 没有 DOM（单测、SSR 冒烟）时什么都不做。
-  if (typeof document === "undefined") return () => {};
-
-  let disposed = false;
-  let teardown: Disposable | null = null;
-  let timer = 0;
-  const startedAt = performance.now();
-
-  const attempt = (): void => {
-    if (disposed) return;
-    const host = findComposerSurface();
-    if (!host) {
-      if (performance.now() - startedAt < ATTACH_GIVE_UP_MS) {
-        timer = window.setTimeout(attempt, ATTACH_RETRY_MS);
-      } else {
-        document.documentElement.dataset.inkShader = "missing";
-      }
+  const refresh = () => {
+    if (reduced) {
+      drawStatic();
       return;
     }
-    void attach(host).then(
-      (dispose) => {
-        if (disposed) dispose();
-        else teardown = dispose;
-      },
-      (error: unknown) => {
-        document.documentElement.dataset.inkShader = "error";
-        console.warn("[ink-light] 输入框光学层未启用，仅保留 DOM 层：", error);
-      },
-    );
+    startLoop();
   };
 
-  attempt();
+  const attachHosts = (hosts: WorldHosts | null) => {
+    if (hosts) {
+      mountWorld(world, hosts);
+      if (world.drawable) composer.mount(hosts.card, refresh);
+      resize?.disconnect();
+      resize = new ResizeObserver(() => {
+        if (!world.hosts) return;
+        if (world.sync() && reduced) drawStatic();
+      });
+      resize.observe(hosts.content);
+      resize.observe(hosts.scroll);
+      resize.observe(hosts.seat);
+      resize.observe(hosts.card);
+      document.documentElement.dataset.sijiShader = ready
+        ? "on"
+        : world.drawable
+          ? "loading"
+          : "fallback";
+      refresh();
+      return;
+    }
+    world.canvas.remove();
+    world.weather.remove();
+    composer.unmount();
+    world.hosts = null;
+    world.restyle?.();
+    world.restyle = null;
+    resize?.disconnect();
+    resize = null;
+    stopLoop();
+    document.documentElement.dataset.sijiShader = "missing";
+  };
+
+  /** 找到当前会话列；DOM 被整体替换时把同一张画布搬过去。 */
+  const ensure = (): boolean => {
+    if (disposed) return false;
+    const hosts = findWorldHosts();
+    if (!hosts) {
+      if (world.hosts) attachHosts(null);
+      return false;
+    }
+    const same =
+      world.hosts !== null &&
+      world.hosts.content === hosts.content &&
+      world.hosts.seat === hosts.seat &&
+      world.hosts.card === hosts.card &&
+      (!world.drawable ||
+        (world.canvas.isConnected && composer.canvas.parentElement === hosts.card));
+    if (same) {
+      if (world.sync() && reduced) drawStatic();
+      return true;
+    }
+    attachHosts(hosts);
+    return true;
+  };
+
+  const schedule = () => {
+    if (disposed || frameRequest) return;
+    frameRequest = requestAnimationFrame(() => {
+      frameRequest = 0;
+      ensure();
+    });
+  };
+
+  const startObserver = () => {
+    observer = new MutationObserver((records) => {
+      for (const record of records) {
+        if (record.type === "attributes" && record.target === world.hosts?.content) {
+          schedule();
+          return;
+        }
+        for (const node of record.addedNodes) {
+          if (node === world.canvas || node === world.weather || node === composer.canvas) continue;
+          if (
+            node instanceof Element &&
+            (node.matches(
+              "[data-conversation-content], [data-composer-card], [data-composer-seat]",
+            ) ||
+              node.querySelector("[data-conversation-content], [data-composer-card]"))
+          ) {
+            schedule();
+            return;
+          }
+        }
+        for (const node of record.removedNodes) {
+          if (
+            node instanceof Element &&
+            (node === world.hosts?.content ||
+              node === world.hosts?.seat ||
+              node === world.hosts?.card ||
+              node.querySelector?.("[data-composer-card]"))
+          ) {
+            schedule();
+            return;
+          }
+        }
+      }
+    });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-content-phase", "data-conversation-session"],
+    });
+  };
+
+  const fallback = (error: unknown) => {
+    ready = false;
+    stopLoop();
+    world.shader?.dispose();
+    world.shader = null;
+    world.target?.dispose();
+    world.target = null;
+    composer.dispose();
+    gpu?.dispose();
+    gpu = null;
+    world.drawable = false;
+    world.canvas.remove();
+    document.documentElement.dataset.sijiShader = "fallback";
+    console.warn("[siji] WebGPU 气象层未启用，保留 CSS 气候底：", error);
+  };
+
+  const cleanups: (() => void)[] = [];
+
+  const boot = async () => {
+    if (disposed || !world.drawable) return;
+    try {
+      const created = await init();
+      if (disposed) {
+        created.dispose();
+        return;
+      }
+      gpu = created;
+      const target = surface(gpu, world.canvas, {
+        alphaMode: "premultiplied",
+        clearColor: [0, 0, 0, 0],
+        dpr: [1, world.dpr],
+        label: "siji-world",
+      });
+      world.target = target;
+      const shader = effect(gpu, composerShader, {
+        label: "siji-world",
+        blend: "premultiplied",
+        set: { params: world.uniforms(performance.now() / 1000) },
+      });
+      world.shader = shader;
+      await shader.compile(target);
+      if (!disposed) await composer.prepare(created);
+      if (disposed) {
+        shader.dispose();
+        target.dispose();
+        created.dispose();
+        gpu = null;
+        world.shader = null;
+        world.target = null;
+        return;
+      }
+      ready = true;
+      document.documentElement.dataset.sijiShader = "on";
+      const onVisibility = () => {
+        visible = document.visibilityState === "visible";
+        if (visible) startLoop();
+        else stopLoop();
+      };
+      document.addEventListener("visibilitychange", onVisibility);
+      const motionQuery = window.matchMedia(REDUCED_MOTION);
+      const onMotion = () => {
+        reduced = motionQuery.matches;
+        if (reduced) {
+          stopLoop();
+          drawStatic();
+        } else {
+          startLoop();
+        }
+      };
+      motionQuery.addEventListener("change", onMotion);
+      const detach = () => {
+        document.removeEventListener("visibilitychange", onVisibility);
+        motionQuery.removeEventListener("change", onMotion);
+      };
+      cleanups.push(detach);
+
+      if (reduced) drawStatic();
+      else startLoop();
+    } catch (error) {
+      if (!disposed) fallback(error);
+    }
+  };
+
+  const waitForHosts = () => {
+    if (disposed) return;
+    if (ensure()) {
+      startObserver();
+      void boot();
+      return;
+    }
+    retry = window.setTimeout(waitForHosts, RETRY_MS);
+  };
+
+  unsubscribeSeason = subscribeSeason(({ season }) => {
+    state.season = season;
+    state.accentLight = seasonAccent(season, false);
+    state.accentDark = seasonAccent(season, true);
+    world.weather.dataset.season = season;
+    refresh();
+  });
+  unsubscribeTheme = onThemeChange?.(refresh) ?? null;
+
+  waitForHosts();
 
   return () => {
     disposed = true;
-    window.clearTimeout(timer);
-    teardown?.();
-    teardown = null;
+    window.clearTimeout(retry);
+    if (frameRequest) cancelAnimationFrame(frameRequest);
+    for (const cleanup of cleanups) cleanup();
+    cleanups.length = 0;
+    unsubscribeSeason?.();
+    unsubscribeTheme?.();
+    stopLoop();
+    observer?.disconnect();
+    observer = null;
+    resize?.disconnect();
+    resize = null;
+    world.shader?.dispose();
+    world.shader = null;
+    world.target?.dispose();
+    world.target = null;
+    composer.dispose();
+    gpu?.dispose();
+    gpu = null;
+    world.canvas.remove();
+    world.weather.remove();
+    world.restyle?.();
+    world.restyle = null;
+    delete document.documentElement.dataset.sijiShader;
   };
 }

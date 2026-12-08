@@ -1,8 +1,8 @@
-plugin/
-design/
-tools/
-DESIGN.md
-README.md
+node_modules/
+.cache/
+dist/
+assets/
 bun.lock
+plugin/client.js
+plugin/index.js
 src/client/shaders/composer.generated.ts
-plugin/

@@ -1,20 +1,53 @@
+/*
+ * 四时 Siji — 页面级材质与两个自绘表面：
+ * 1. 光学层：纸纹 + 暗角，零 GPU；
+ * 2. 左下角「四时」控件：28px 入口 + fixed 菜单；
+ * 3. 输入框气象层：canvas 的定位与混合模式。
+ *
+ * 颜色一律读宿主令牌（由主题按季覆写），这里只声明结构、透明度与材质。
+ */
+
 :root {
-  --ink-t1: 90ms;
-  --ink-t2: 140ms;
-  --ink-t3: 220ms;
-  --ink-t4: 320ms;
-  --ink-ease: cubic-bezier(0.2, 0, 0, 1);
-  --ink-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --ink-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --siji-t1: 90ms;
+  --siji-t2: 140ms;
+  --siji-t3: 220ms;
+  --siji-t4: 320ms;
+  --siji-ease: cubic-bezier(0.2, 0, 0, 1);
+  --siji-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --siji-band-brand: #4f7355;
+  --siji-composer-fill: #f9fbf7;
+  --siji-composer-glass: rgba(249, 251, 247, 0.66);
+  --siji-composer-blur: 18px;
+  --siji-composer-saturate: 1.12;
+  --siji-composer-edge: #7a897c;
+  --siji-composer-focus: #4f7355;
+  --siji-composer-keyline: 1px;
+  --siji-composer-focus-keyline: 2px;
+  --siji-composer-shadow: 0 8px 24px -10px rgba(20, 34, 26, 0.18);
+  --siji-composer-inner-light: rgba(255, 255, 255, 0.42);
+  --siji-dock-radius: 999px;
+  --siji-dock-gap: 6px;
+  --siji-dock-pad-inline: 6px;
+  --siji-dock-item-pad-inline: 9px;
+  --siji-dock-rule: color-mix(in srgb, var(--siji-composer-edge) 25%, transparent);
+}
+
+body[data-ds-dark-theme] {
+  --siji-composer-fill: #1e2b23;
+  --siji-composer-glass: rgba(30, 43, 35, 0.72);
+  --siji-composer-blur: 20px;
+  --siji-composer-saturate: 1.16;
+  --siji-composer-edge: #718775;
+  --siji-composer-focus: #9dbb86;
+  --siji-composer-shadow: 0 10px 28px -8px rgba(0, 0, 0, 0.55);
+  --siji-composer-inner-light: rgba(255, 255, 255, 0.04);
 }
 
 /* ---------------- 描边：只留柔光，不要发丝线 ----------------
    宿主用 --dsw-elevation-stroke: 0 0 0 0.5px 画 0.5px 发丝描边，四个浮层共用。
    0.5px 不足一个设备像素时会按边取整，右侧、底部落在整像素上，左侧、顶部被
    舍弃，于是卡片看起来「只有右边和下边有线」。这里把描边整层置空，浮层之间
-   改用 elevation 自带的柔光区分（柔光对称、无整像素取整问题）。
-   选择器写成 html body / html body *，是为了压过宿主在 body, body * 上逐元素
-   声明的那一份。 */
+   改用 elevation 自带的柔光区分（柔光对称、无整像素取整问题）。 */
 html body,
 html body * {
   --dsw-elevation-stroke: 0 0 0 0 transparent;
@@ -23,22 +56,22 @@ html body * {
 
 /* ---------------- 光学层 T0：颗粒 + 暗角，零 GPU ---------------- */
 
-[data-ink-optics] {
+[data-siji-optics] {
   position: fixed;
   inset: 0;
   z-index: 2147483000;
   pointer-events: none;
   contain: strict;
 }
-[data-ink-optics] .ink-grain {
+[data-siji-optics] .siji-grain {
   position: absolute;
   inset: 0;
   opacity: 0.022;
   background-repeat: repeat;
   background-size: 168px 168px;
-  background-image: var(--ink-grain-url);
+  background-image: var(--siji-grain-url);
 }
-[data-ink-optics] .ink-vignette {
+[data-siji-optics] .siji-vignette {
   position: absolute;
   inset: 0;
   opacity: 0.5;
@@ -46,214 +79,636 @@ html body * {
     radial-gradient(120% 90% at 50% 0%, transparent 62%, rgba(0, 0, 0, 0.03) 100%),
     radial-gradient(90% 60% at 50% 100%, rgba(0, 0, 0, 0.035), transparent 64%);
 }
-body[data-ds-dark-theme] [data-ink-optics] .ink-grain {
+body[data-ds-dark-theme] [data-siji-optics] .siji-grain {
   opacity: 0.04;
 }
-body[data-ds-dark-theme] [data-ink-optics] .ink-vignette {
+body[data-ds-dark-theme] [data-siji-optics] .siji-vignette {
   background:
     radial-gradient(120% 90% at 50% 0%, transparent 54%, rgba(0, 0, 0, 0.32) 100%),
     radial-gradient(90% 60% at 50% 100%, rgba(123, 166, 222, 0.045), transparent 62%);
   opacity: 0.85;
 }
 @media (prefers-reduced-transparency: reduce) {
-  [data-ink-optics] .ink-vignette {
+  [data-siji-optics] .siji-vignette {
     background: none;
   }
 }
 
-/* ---------------- 墨光状态带 ---------------- */
+/* ---------------- 用户入口右侧的「四时」 ----------------
+   footer.action 仍是原来的可追加插槽；不搬运 React 节点或占用用户的单选插槽。
+   侧栏展开时给用户行留出右端 36px，收起后恢复上下排列。 */
 
-[data-ink-band] {
+[data-siji-controls-foot] {
+  position: relative;
+}
+
+[data-siji-controls-foot][data-siji-controls-inline] [data-siji-controls-account] {
+  box-sizing: border-box;
+  padding-inline-end: 36px;
+}
+[data-siji-controls-foot][data-siji-controls-inline] [data-siji-band] {
+  position: absolute;
+  inset-inline-end: 4px;
+  bottom: max(0px, calc((var(--siji-account-height, 40px) - 28px) / 2));
+}
+
+[data-siji-band] {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  user-select: none;
+}
+[data-siji-band][data-season="spring"] {
+  --siji-band-brand: #4f7355;
+}
+[data-siji-band][data-season="summer"] {
+  --siji-band-brand: #2f6b6e;
+}
+[data-siji-band][data-season="autumn"] {
+  --siji-band-brand: #96562f;
+}
+[data-siji-band][data-season="winter"] {
+  --siji-band-brand: #4c6b85;
+}
+
+[data-siji-band] .siji-band__trigger {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid color-mix(in oklab, var(--siji-band-brand) 42%, transparent);
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--siji-band-brand) 10%, transparent);
+  color: var(--dsw-alias-label-secondary, #5b5d62);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background-color var(--siji-t2) var(--siji-ease),
+    border-color var(--siji-t2) var(--siji-ease);
+}
+[data-siji-band] .siji-band__trigger:hover {
+  border-color: color-mix(in oklab, var(--siji-band-brand) 68%, transparent);
+  background: color-mix(in oklab, var(--siji-band-brand) 18%, transparent);
+}
+[data-siji-band] .siji-band__trigger:focus-visible {
+  outline: 2px solid var(--siji-band-brand);
+  outline-offset: 1px;
+}
+
+[data-siji-band] .siji-band__pip {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--siji-band-brand) 30%, transparent);
+  color: color-mix(in oklab, var(--siji-band-brand) 45%, black);
+  font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  transition: background-color var(--siji-t2) var(--siji-ease);
+}
+[data-siji-band] .siji-band__trigger:hover .siji-band__pip {
+  background: color-mix(in oklab, var(--siji-band-brand) 44%, transparent);
+}
+body[data-ds-dark-theme] [data-siji-band] .siji-band__pip {
+  background: color-mix(in oklab, var(--siji-band-brand) 52%, transparent);
+  color: color-mix(in oklab, var(--siji-band-brand) 32%, white);
+}
+
+/* 菜单：fixed 定位，JS 按触发按钮的 rect 算 left/bottom/width。
+   侧栏可能 overflow: hidden，所以不能放 absolute。 */
+[data-siji-band] .siji-band__menu {
+  position: fixed;
+  z-index: 2147482000;
+  /* 原生 popover 的 UA 样式会写 inset: 0 / margin: auto；这里交回给 JS 的
+     left/bottom，并保留自己的内边距与圆角。 */
+  inset: auto;
+  margin: 0;
+  box-sizing: border-box;
+  max-height: min(72vh, 560px);
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(0, 0, 0, 0.08));
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-1, #ffffff);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.5) inset,
+    0 18px 44px rgba(0, 0, 0, 0.14),
+    0 2px 8px rgba(0, 0, 0, 0.06);
+  transform-origin: bottom left;
+  animation: siji-menu-in 120ms var(--siji-ease-out) both;
+}
+body[data-ds-dark-theme] [data-siji-band] .siji-band__menu {
+  background: var(--dsw-alias-bg-layer-2, #191a1d);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.07) inset,
+    0 22px 54px rgba(0, 0, 0, 0.48),
+    0 2px 8px rgba(0, 0, 0, 0.3);
+}
+@keyframes siji-menu-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+[data-siji-band] .siji-band__menu-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 5px 9px 7px;
+  color: var(--dsw-alias-label-tertiary, #85888f);
+  font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+[data-siji-band] .siji-band__menu-note {
+  letter-spacing: 0.02em;
+  text-transform: none;
+  opacity: 0.85;
+}
+
+[data-siji-band] .siji-band__item {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, #5b5d62);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--siji-t1) var(--siji-ease),
+    color var(--siji-t1) var(--siji-ease);
+}
+[data-siji-band] .siji-band__item:hover {
+  background: color-mix(in oklab, var(--siji-band-brand) 8%, transparent);
+  color: var(--dsw-alias-label-primary, #17181a);
+}
+[data-siji-band] .siji-band__item:focus-visible {
+  outline: 2px solid var(--siji-band-brand);
+  outline-offset: -2px;
+}
+[data-siji-band] .siji-band__item[data-active="true"] {
+  background: color-mix(in oklab, var(--siji-band-brand) 8%, transparent);
+  color: var(--dsw-alias-label-primary, #17181a);
+}
+[data-siji-band] .siji-band__mark {
+  width: 6px;
+  height: 6px;
+  border: 1px solid color-mix(in oklab, var(--siji-band-brand) 48%, transparent);
+  border-radius: 50%;
+  transition:
+    background-color var(--siji-t2) var(--siji-ease),
+    box-shadow var(--siji-t2) var(--siji-ease);
+}
+[data-siji-band] .siji-band__item[data-active="true"] .siji-band__mark {
+  background: var(--siji-band-brand);
+  border-color: var(--siji-band-brand);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--siji-band-brand) 12%, transparent);
+}
+[data-siji-band] .siji-band__item-main {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+[data-siji-band] .siji-band__item-name {
+  overflow: hidden;
+  color: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-siji-band] .siji-band__item-en {
+  flex: 0 0 auto;
+  color: var(--dsw-alias-label-tertiary, #85888f);
+  font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+}
+[data-siji-band] .siji-band__item-hint {
+  color: var(--dsw-alias-label-tertiary, #85888f);
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+[data-siji-band] .siji-band__divider {
+  height: 1px;
+  margin: 6px 4px;
+  background: var(--dsw-alias-border-l2, rgba(0, 0, 0, 0.08));
+}
+
+[data-siji-band] .siji-band__section {
+  padding: 3px 4px 2px;
+}
+[data-siji-band] .siji-band__section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 2px 5px 6px;
+  color: var(--dsw-alias-label-tertiary, #85888f);
+  font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+[data-siji-band] .siji-band__themes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+[data-siji-band] .siji-band__theme {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, #5b5d62);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition:
+    background-color var(--siji-t1) var(--siji-ease),
+    border-color var(--siji-t1) var(--siji-ease),
+    color var(--siji-t1) var(--siji-ease);
+}
+[data-siji-band] .siji-band__theme svg {
+  width: 13px;
+  height: 13px;
+  flex: 0 0 auto;
+}
+[data-siji-band] .siji-band__theme:hover {
+  background: color-mix(in oklab, var(--siji-band-brand) 8%, transparent);
+  color: var(--dsw-alias-label-primary, #17181a);
+}
+[data-siji-band] .siji-band__theme[aria-checked="true"] {
+  border-color: color-mix(in oklab, var(--siji-band-brand) 28%, transparent);
+  background: color-mix(in oklab, var(--siji-band-brand) 9%, transparent);
+  color: var(--dsw-alias-label-primary, #17181a);
+}
+[data-siji-band] .siji-band__theme:focus-visible {
+  outline: 2px solid var(--siji-band-brand);
+  outline-offset: -2px;
+}
+
+[data-siji-band] .siji-band__foot {
+  padding: 6px 9px 3px;
+  color: var(--dsw-alias-label-tertiary, #85888f);
+  font-size: 10px;
+  letter-spacing: 0.02em;
+}
+
+/* ---------------- 气象层：vgpu 画布 ----------------
+   整个会话列只有一张画布，挂在 [data-composer-seat] 内、z-index:-1。seat 加上
+   isolation 后，负 z-index 子元素绘制在 seat 实色底之上、输入框内容之下：天气
+   从页顶连续落到输入框四周，seat 顶沿不再出现硬切边。画布的位置与尺寸由 JS 按
+   [data-conversation-scroll] 的 client 视口写入，排除滚动条与外边距；这里只固定
+   它不参与布局与命中。
+   混合用 normal：亮部与焦散需要提亮，multiply 会把它们吃掉，plus-lighter 在
+   暗色下又会过曝。 */
+[data-siji-world-canvas] {
+  position: absolute;
+  display: block;
+  pointer-events: none;
+  border-radius: 0;
+  mix-blend-mode: normal;
+  opacity: 1;
+}
+
+/* ---------------- 气候底：CSS 保底层 ----------------
+   不依赖 GPU。与画布同位置、同尺寸，垫在画布下面；WebGPU 不可用时它就是天气。
+   normal 保留输入卡对后方 DOM 的 backdrop 取样。screen 会让 Chrome 在这里
+   隔离背景合成，使输入卡只能透色而无法模糊后面的文字。左右让出中央文本列。 */
+[data-siji-weather] {
+  position: absolute;
+  z-index: -2;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: 0.62;
+  mix-blend-mode: normal;
+  -webkit-mask-image: linear-gradient(
+    to right,
+    #000 0,
+    rgba(0, 0, 0, 0.9) 9%,
+    transparent 26%,
+    transparent 74%,
+    rgba(0, 0, 0, 0.9) 91%,
+    #000 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    #000 0,
+    rgba(0, 0, 0, 0.9) 9%,
+    transparent 26%,
+    transparent 74%,
+    rgba(0, 0, 0, 0.9) 91%,
+    #000 100%
+  );
+}
+
+body[data-ds-dark-theme] [data-siji-weather] {
+  mix-blend-mode: normal;
+  opacity: 0.72;
+}
+
+body:not([data-ds-dark-theme]) [data-siji-weather] {
+  mix-blend-mode: normal;
+}
+
+/* seat 透出底下滚过的会话；玻璃的着色与模糊由输入卡自身完成。 */
+:where([data-composer-seat], [data-conversation-content]) {
+  position: relative;
+}
+
+[data-composer-seat] {
+  background: transparent !important;
+}
+
+[data-composer-card] {
+  position: relative;
+  isolation: isolate;
+  --dsw-alias-label-tertiary: var(--dsw-alias-label-secondary);
+  background: var(--siji-composer-fill) !important;
+  box-shadow:
+    inset 0 0 0 var(--siji-composer-keyline) var(--siji-composer-edge),
+    inset 0 2px 0 var(--siji-composer-inner-light),
+    var(--siji-composer-shadow) !important;
+  transition: box-shadow var(--siji-t2) var(--siji-ease);
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  [data-composer-card] {
+    background: var(--siji-composer-glass) !important;
+    -webkit-backdrop-filter: blur(var(--siji-composer-blur)) saturate(var(--siji-composer-saturate));
+    backdrop-filter: blur(var(--siji-composer-blur)) saturate(var(--siji-composer-saturate));
+  }
+}
+
+[data-composer-dock] {
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 10px;
-  width: min(760px, 100%);
-  margin: 10px auto 0;
-  padding: 6px 8px 6px 13px;
-  border: 1px solid var(--dsw-alias-border-l2, rgba(0, 0, 0, 0.08));
-  border-radius: 999px;
-  background: color-mix(in oklab, var(--dsw-alias-bg-layer-1, #ffffff) 86%, transparent);
-  backdrop-filter: blur(18px) saturate(150%);
+  align-self: center;
+  justify-content: center;
+  gap: 0;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  min-width: 0;
+  min-height: calc(26px + var(--dsh-content-font-delta-secondary, 0px));
+  margin: var(--siji-dock-gap) auto 2px;
+  padding: 3px var(--siji-dock-pad-inline);
+  border-radius: var(--siji-dock-radius);
+  background: var(--siji-composer-fill);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.6),
-    0 8px 20px rgba(0, 0, 0, 0.05);
-  color: var(--dsw-alias-label-secondary, #5b5d62);
-  font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: 12px;
-  line-height: 1.4;
-  letter-spacing: 0.02em;
-  user-select: none;
-  transition:
-    border-color var(--ink-t2) var(--ink-ease),
-    box-shadow var(--ink-t3) var(--ink-ease-out),
-    color var(--ink-t2) var(--ink-ease);
+    inset 0 0 0 1px var(--siji-dock-rule),
+    0 3px 10px -6px rgba(0, 0, 0, 0.18);
+  color: var(--dsw-alias-label-secondary);
+  --dsw-alias-label-tertiary: var(--dsw-alias-label-secondary);
 }
-body[data-ds-dark-theme] [data-ink-band] {
-  background: color-mix(in oklab, var(--dsw-alias-bg-layer-2, #191a1d) 74%, transparent);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 12px 30px rgba(0, 0, 0, 0.38);
+
+[data-composer-dock]:not(:has([data-composer-stat], button, [data-slot] > *)) {
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
-@media (prefers-reduced-transparency: reduce) {
-  [data-ink-band] {
-    background: var(--dsw-alias-bg-layer-1, #ffffff);
-    backdrop-filter: none;
-  }
-  body[data-ds-dark-theme] [data-ink-band] {
-    background: var(--dsw-alias-bg-layer-2, #191a1d);
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  [data-composer-dock] {
+    background: var(--siji-composer-glass);
+    -webkit-backdrop-filter: blur(14px) saturate(var(--siji-composer-saturate));
+    backdrop-filter: blur(14px) saturate(var(--siji-composer-saturate));
   }
 }
 
-[data-ink-band][data-phase="running"] {
-  border-color: color-mix(in oklab, var(--dsw-alias-brand-primary, #3f72af) 55%, transparent);
-  color: var(--dsw-alias-label-primary, #17181a);
-}
-[data-ink-band][data-phase="error"] {
-  border-color: color-mix(in oklab, var(--dsw-alias-state-error-primary, #b23b3b) 62%, transparent);
-  color: var(--dsw-alias-state-error-primary, #b23b3b);
+[data-composer-dock] [data-composer-stat] {
+  position: relative;
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
-[data-ink-band] .ink-cells {
+[data-composer-dock] [data-composer-stat] > button,
+[data-composer-dock] [data-composer-stat] > span,
+[data-composer-dock] button[aria-haspopup="dialog"] {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  height: 12px;
-}
-[data-ink-band] .ink-cell {
-  width: 3px;
-  height: 12px;
-  border-radius: 1px;
-  background: var(--dsw-alias-label-tertiary, #85888f);
-  opacity: 0.32;
-  transition:
-    background-color var(--ink-t1) var(--ink-ease),
-    opacity var(--ink-t1) var(--ink-ease),
-    box-shadow var(--ink-t2) var(--ink-ease);
-}
-[data-ink-band][data-phase="running"] .ink-cell {
-  background: var(--dsw-alias-brand-primary, #3f72af);
-  opacity: 1;
-  box-shadow: 0 0 8px color-mix(in oklab, var(--dsw-alias-brand-primary, #3f72af) 55%, transparent);
-}
-[data-ink-band][data-phase="error"] .ink-cell {
-  background: var(--dsw-alias-state-error-primary, #b23b3b);
-  opacity: 0.75;
-}
-
-[data-ink-band] .ink-label {
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 var(--siji-dock-item-pad-inline);
+  border: 0;
+  border-radius: var(--siji-dock-radius);
+  background: transparent;
+  box-shadow: none;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: calc(var(--dsh-content-font-size-secondary, 13px) - 1px);
+  line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px));
   font-variant-numeric: tabular-nums;
-  min-width: 3.6em;
-  transition: color var(--ink-t2) var(--ink-ease);
-}
-[data-ink-band] .ink-time {
-  font-variant-numeric: tabular-nums;
-  color: var(--dsw-alias-label-tertiary, #85888f);
-  opacity: 0.9;
-}
-[data-ink-band] .ink-grow {
-  flex: 1 1 auto;
-}
-
-/* 临时诊断芯片：把 WebGPU 能力写进界面，省掉开 DevTools 的一步。 */
-[data-ink-band] .ink-chip {
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--dsw-alias-label-tertiary, #85888f);
-  border: 1px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.08));
-  border-radius: 999px;
-  padding: 1px 7px;
-  opacity: 0.7;
   white-space: nowrap;
 }
-[data-ink-band] .ink-chip[data-state="yes"] {
-  color: var(--dsw-alias-state-success-primary, #2f7a62);
-  border-color: currentColor;
-  opacity: 1;
-}
-[data-ink-band] .ink-chip[data-state="no"] {
-  color: var(--dsw-alias-state-error-primary, #b23b3b);
-  border-color: currentColor;
-  opacity: 1;
-}
 
-[data-ink-band] .ink-btn {
-  position: relative;
+[data-composer-dock] [data-composer-stat] > :is(button, span) > span {
+  min-width: 0;
   overflow: hidden;
-  appearance: none;
-  border: 1px solid var(--dsw-alias-border-l2, rgba(0, 0, 0, 0.08));
-  border-radius: 999px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  padding: 3px 12px;
-  cursor: pointer;
-  will-change: auto;
-  transition:
-    transform var(--ink-t1) var(--ink-ease),
-    border-color var(--ink-t2) var(--ink-ease),
-    background-color var(--ink-t2) var(--ink-ease),
-    box-shadow var(--ink-t2) var(--ink-ease);
-}
-[data-ink-band] .ink-btn:hover {
-  border-color: var(--dsw-alias-border-l3, rgba(0, 0, 0, 0.11));
-  background: color-mix(in oklab, var(--dsw-alias-bg-layer-2, #f3f5f9) 70%, transparent);
-  box-shadow: 0 0 0 3px
-    color-mix(in oklab, var(--dsw-alias-brand-primary, #3f72af) 10%, transparent);
-}
-[data-ink-band] .ink-btn:active {
-  transform: scale(0.965);
-}
-[data-ink-band] .ink-btn:focus-visible {
-  outline: 2px solid var(--dsw-alias-brand-primary, #3f72af);
-  outline-offset: 2px;
+  text-overflow: ellipsis;
 }
 
-/* 签名：一道冷光扫过。真实元素承载，不用 ::after（WAAPI 伪元素支持不一）。 */
-[data-ink-band] .ink-sweep {
+[data-composer-dock] [data-composer-stat] svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+[data-composer-dock] > span:has(> button[aria-haspopup="dialog"]) {
+  position: relative;
+  flex: none;
+}
+
+[data-composer-dock] [data-composer-stat="usage"]::before,
+[data-composer-dock] > span:has(> button[aria-haspopup="dialog"])::before {
+  content: "";
   position: absolute;
-  inset: -1px;
-  background: linear-gradient(
-    100deg,
-    transparent 0%,
-    color-mix(in oklab, var(--dsw-alias-brand-primary, #3f72af) 62%, transparent) 50%,
-    transparent 100%
-  );
-  opacity: 0;
-  transform: translateX(-100%);
+  inset-inline-start: 0;
+  top: 50%;
+  width: 1px;
+  height: 10px;
+  translate: 0 -50%;
+  background: var(--siji-dock-rule);
   pointer-events: none;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  [data-ink-band],
-  [data-ink-band] .ink-cell,
-  [data-ink-band] .ink-btn,
-  [data-ink-band] .ink-label {
-    transition: opacity var(--ink-t1) linear;
-  }
-  [data-ink-band] .ink-btn:active {
-    transform: none;
+[data-composer-dock] button[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--siji-composer-focus) 12%, transparent);
+  color: var(--dsw-alias-label-primary);
+}
+
+@media (hover: hover) {
+  [data-composer-dock] button:hover {
+    background: color-mix(in srgb, var(--siji-composer-focus) 10%, transparent);
+    color: var(--dsw-alias-label-primary);
   }
 }
 
-/* ---------------- 输入框光学层：vgpu 跑的 canvas ----------------
-   挂在 body 上、固定定位对齐 composer 的外接矩形，只画光/墨，不吃点击也不
-   参与布局。放在视口层是因为宿主表面自带层叠上下文与不透明底色，塞进去的
-   光会被盖住或裁掉。 */
-[data-ink-composer-canvas] {
-  position: fixed;
-  z-index: 45;
-  pointer-events: none;
+[data-composer-dock] button:focus-visible {
+  outline: 2px solid var(--siji-composer-focus);
+  outline-offset: -1px;
+}
+
+@media (max-width: 520px) {
+  [data-composer-dock] {
+    --siji-dock-pad-inline: 4px;
+    --siji-dock-item-pad-inline: 6px;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  [data-composer-card],
+  [data-composer-dock] {
+    background: var(--siji-composer-fill) !important;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (forced-colors: active) {
+  [data-composer-card] {
+    background: Canvas !important;
+    outline: 1px solid CanvasText;
+  }
+  [data-composer-dock] {
+    background: Canvas;
+  }
+  body [data-siji-composer-canvas] {
+    display: none;
+  }
+}
+
+[data-composer-card]:focus-within {
+  box-shadow:
+    inset 0 0 0 var(--siji-composer-focus-keyline) var(--siji-composer-focus),
+    inset 0 3px 0 var(--siji-composer-inner-light),
+    var(--siji-composer-shadow) !important;
+}
+
+[data-composer-card] textarea::placeholder,
+[data-composer-card] input::placeholder,
+[data-composer-card] [data-composer-placeholder],
+[data-composer-card] [data-placeholder]::before {
+  color: var(--dsw-alias-label-secondary) !important;
+  opacity: 1;
+}
+
+[data-siji-composer-canvas] {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
   border-radius: inherit;
   contain: strict;
+  pointer-events: none;
+  mix-blend-mode: normal;
 }
 
-body[data-ds-dark-theme] [data-ink-composer-canvas] {
-  mix-blend-mode: plus-lighter;
+[data-siji-weather][data-season="spring"] {
+  background:
+    radial-gradient(ellipse 95px 240px at 0% 22%, rgba(104, 134, 115, 0.14), transparent 76%),
+    radial-gradient(ellipse 85px 280px at 100% 84%, rgba(86, 117, 104, 0.11), transparent 78%);
 }
 
-body:not([data-ds-dark-theme]) [data-ink-composer-canvas] {
-  mix-blend-mode: multiply;
-  opacity: 0.55;
+[data-siji-weather][data-season="summer"] {
+  background:
+    radial-gradient(circle 1px at 5% 12%, rgba(148, 173, 194, 0.55), transparent 100%),
+    radial-gradient(circle 1px at 93% 20%, rgba(170, 185, 202, 0.48), transparent 100%),
+    radial-gradient(circle 1px at 8% 38%, rgba(148, 173, 194, 0.42), transparent 100%),
+    radial-gradient(circle 4px at 94% 78%, rgba(198, 198, 106, 0.14), transparent 100%),
+    radial-gradient(ellipse 110px 290px at 100% 0%, rgba(89, 124, 152, 0.14), transparent 78%),
+    radial-gradient(ellipse 100px 120px at 0% 100%, rgba(63, 102, 80, 0.11), transparent 78%);
+}
+
+[data-siji-weather][data-season="autumn"] {
+  background:
+    radial-gradient(ellipse 115px 230px at 0% 86%, rgba(170, 132, 68, 0.14), transparent 78%),
+    radial-gradient(ellipse 90px 200px at 100% 12%, rgba(143, 113, 76, 0.1), transparent 78%);
+}
+
+[data-siji-weather][data-season="winter"] {
+  --siji-winter-mist: 134, 155, 167;
+  --siji-winter-rime: 213, 224, 228;
+  animation: none;
+  background:
+    radial-gradient(
+      ellipse 90px 260px at 0% 88%,
+      rgba(var(--siji-winter-rime), 0.22),
+      transparent 76%
+    ),
+    radial-gradient(
+      ellipse 80px 210px at 100% 22%,
+      rgba(var(--siji-winter-rime), 0.18),
+      transparent 74%
+    ),
+    radial-gradient(
+      ellipse 110px 360px at 100% 100%,
+      rgba(var(--siji-winter-mist), 0.14),
+      transparent 80%
+    ),
+    radial-gradient(
+      ellipse 70px 160px at 0% 0%,
+      rgba(var(--siji-winter-mist), 0.1),
+      transparent 78%
+    );
+}
+
+body[data-ds-dark-theme] [data-siji-weather][data-season="winter"] {
+  opacity: 0.48;
+}
+
+/* ---------------- 减少动效 ---------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  [data-composer-card] {
+    transition: none;
+  }
+  [data-siji-band] .siji-band__trigger,
+  [data-siji-band] .siji-band__pip,
+  [data-siji-band] .siji-band__item,
+  [data-siji-band] .siji-band__mark,
+  [data-siji-band] .siji-band__theme {
+    transition: none;
+  }
+  [data-siji-band] .siji-band__menu {
+    animation: none;
+  }
+  [data-siji-weather] {
+    animation: none;
+  }
 }
