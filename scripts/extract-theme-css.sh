@@ -22,6 +22,7 @@ for (const [pkg, source, target] of [
   ['dsh-client-ui-layout', 'client/theme-presenter.ts', 'theme-presenter.ts'],
   ['dsh-client-ui-layout', 'client/AppFrame.module.css', 'layout.css'],
   ['dsh-client-ui-sidebar', 'client/SidebarRoot.module.css', 'sidebar.css'],
+  ['dsh-client-ui-workspace', 'client/rows/Rows.module.css', 'workspace.css'],
   ['dsh-client-ui-conversation', 'client/skeleton/ConversationRoot.module.css', 'conversation.css'],
   ['dsh-client-ui-conversation', 'client/skeleton/InputBar.module.css', 'input.css'],
   ['dsh-client-ui-chat', 'client/chat/ChatView.module.css', 'chat.css'],

@@ -18,85 +18,18 @@ body {
   background: var(--dsw-alias-bg-base);
   color: var(--dsw-alias-label-primary);
 }
-.sidebar {
+.preview-sidebar {
   position: absolute;
   inset: 0 auto 0 0;
-  width: 240px;
-  padding: 28px 18px;
-  background: var(--dsw-specific-sidebar-fill);
-  border-right: 1px solid var(--dsw-alias-border-l2);
+  width: 280px;
+  height: 100%;
 }
-.app-brand {
-  font-size: 20px;
-  font-weight: 650;
-  letter-spacing: -0.6px;
-  padding: 0 10px;
-}
-.app-brand small {
-  font-size: 8px;
-  font-weight: 500;
-  letter-spacing: 1px;
-  border: 1px solid currentColor;
-  padding: 1px 3px;
-  margin-left: 8px;
-  vertical-align: 3px;
-  opacity: 0.65;
-}
-.new-chat {
-  margin: 28px 0;
-  border-radius: 12px;
-  padding: 11px;
-  text-align: center;
-  background: var(--dsw-alias-bg-layer-3);
-  font-size: 13px;
-}
-.nav-row {
-  padding: 11px 12px;
-  font-size: 13px;
-  color: var(--dsw-alias-label-secondary);
-}
-.nav-row span {
-  display: inline-block;
-  width: 24px;
-  opacity: 0.65;
-}
-.nav-label {
-  padding: 32px 12px 9px;
-  font-size: 11px;
-  color: var(--dsw-alias-label-tertiary);
-  letter-spacing: 0.06em;
-}
-.nav-active {
-  border-radius: 9px;
-  background: var(--dsw-specific-sidebar-nav-item-active);
-  color: var(--dsw-alias-label-primary);
-}
-.account {
-  position: absolute;
-  bottom: 22px;
-  left: 26px;
-  right: 24px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 12px;
-  color: var(--dsw-alias-label-secondary);
-}
-.avatar {
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  width: 28px;
-  height: 28px;
-  background: var(--dsw-alias-bg-layer-3);
-  color: var(--dsw-alias-label-primary);
-}
-.account [data-siji-band] {
-  margin-left: auto;
+[data-slot] {
+  display: contents;
 }
 .app-header {
   position: absolute;
-  left: 240px;
+  left: 280px;
   right: 0;
   top: 0;
   height: 64px;
@@ -116,9 +49,9 @@ body {
 }
 .viewport {
   position: absolute;
-  left: 240px;
+  left: 280px;
   top: 64px;
-  width: 1160px;
+  width: 1120px;
   height: 876px;
   overflow: hidden;
 }
@@ -216,7 +149,7 @@ body {
 }
 .app .input-card {
   position: absolute;
-  left: 220px;
+  left: 200px;
   top: 24px;
   width: 720px;
 }

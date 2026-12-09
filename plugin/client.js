@@ -10019,6 +10019,23 @@ function composerPropertiesFor(season, dark) {
     "--siji-composer-saturate": dark ? "1.16" : "1.12"
   };
 }
+function sidebarPropertiesFor(season, dark) {
+  const skin = SEASON_SKINS[season][dark ? "dark" : "light"];
+  return {
+    "--siji-sidebar-ground": `color-mix(in srgb, ${skin.layer2} ${dark ? 48 : 72}%, ${skin.base})`,
+    "--siji-sidebar-wash": inked(skin.brand, dark ? 0.09 : 0.08),
+    "--siji-sidebar-sheen": dark ? "rgba(255, 255, 255, 0.025)" : "rgba(255, 255, 255, 0.36)",
+    "--siji-sidebar-rule": inked(skin.text, dark ? 0.09 : 0.08),
+    "--siji-sidebar-button-fill": skin.layer1,
+    "--siji-sidebar-button-hover": skin.layer3,
+    "--siji-sidebar-button-edge": inked(skin.brand, dark ? 0.26 : 0.18),
+    "--siji-sidebar-selected-edge": inked(skin.brand, dark ? 0.34 : 0.24),
+    "--siji-sidebar-button-shadow": dark ? "0 2px 6px -3px rgba(0, 0, 0, 0.3)" : "0 2px 6px -3px rgba(0, 0, 0, 0.12)",
+    "--siji-sidebar-hover": inked(skin.brand, dark ? 0.09 : 0.06),
+    "--siji-sidebar-selected-hover": `color-mix(in srgb, ${skin.active} 90%, ${skin.brand})`,
+    "--siji-sidebar-account-fill": inked(skin.layer1, dark ? 0.45 : 0.48)
+  };
+}
 var hairline = (alpha) => pair(`rgba(0, 0, 0, ${alpha})`, `rgba(255, 255, 255, ${alpha})`);
 var STATE = {
   success: pair("#2F7A62", "#63AB8F"),
@@ -11411,12 +11428,112 @@ body[data-ds-dark-theme] [data-siji-weather][data-season="winter"] {
 }
 `;
 
+// src/client/styles/sidebar.css
+var sidebar_default = `/* 材质画在背景上，不在侧栏/账户祖先创建 fixed 包含块或裁切上下文。 */
+:root [data-siji-sidebar] {
+  --siji-sidebar-radius: 10px;
+  --siji-sidebar-button-radius: 12px;
+  --siji-sidebar-focus-width: 2px;
+  --siji-sidebar-focus-offset: -2px;
+  --siji-sidebar-rule-width: 1px;
+  --siji-sidebar-foot-gap: 8px;
+  background:
+    radial-gradient(ellipse at 0% 0%, var(--siji-sidebar-wash), transparent 55%),
+    linear-gradient(180deg, var(--siji-sidebar-sheen), transparent 28%), var(--siji-sidebar-ground);
+  box-shadow: inset -1px 0 var(--siji-sidebar-rule);
+}
+
+/* 保留原生窗口已有的 vibrancy，季节染色由宿主 column 的 token 绘制。 */
+html[data-platform="darwin"] [data-siji-sidebar] {
+  background-color: transparent;
+}
+
+[data-siji-sidebar] [data-slot="sidebar.session.action"] > button:first-child {
+  border: var(--siji-sidebar-rule-width) solid var(--siji-sidebar-button-edge);
+  border-radius: var(--siji-sidebar-button-radius);
+  background: var(--siji-sidebar-button-fill);
+  color: var(--dsw-alias-label-primary);
+  box-shadow:
+    inset 0 1px var(--siji-sidebar-sheen),
+    var(--siji-sidebar-button-shadow);
+  transition:
+    background-color var(--siji-t2) var(--siji-ease),
+    border-color var(--siji-t2) var(--siji-ease);
+}
+
+[data-siji-sidebar] nav > :has(button[aria-current="page"]),
+[data-siji-sidebar] [role="treeitem"][aria-selected="true"] {
+  border-radius: var(--siji-sidebar-radius);
+  background-color: var(--dsw-specific-sidebar-nav-item-active);
+  color: var(--dsw-alias-label-primary);
+  box-shadow: inset 0 0 0 var(--siji-sidebar-rule-width) var(--siji-sidebar-selected-edge);
+}
+
+[data-siji-sidebar] nav button[aria-current="page"] {
+  color: var(--dsw-alias-label-primary);
+}
+
+/* 只改颜色和轮廓：树深度、拖拽 marker、标题跑马灯与快捷操作仍由宿主管。 */
+@media (hover: hover) {
+  [data-siji-sidebar] [data-slot="sidebar.session.action"] > button:first-child:hover {
+    background-color: var(--siji-sidebar-button-hover);
+    border-color: var(--siji-sidebar-selected-edge);
+  }
+  [data-siji-sidebar] [role="treeitem"][aria-selected="false"]:hover,
+  [data-siji-sidebar] nav > :not(:has(button[aria-current="page"])):hover {
+    background-color: var(--siji-sidebar-hover);
+    border-radius: var(--siji-sidebar-radius);
+  }
+  [data-siji-sidebar] [role="treeitem"][aria-selected="true"]:hover {
+    background-color: var(--siji-sidebar-selected-hover);
+  }
+}
+
+[data-siji-sidebar]
+  :is(
+    [data-sidebar-toggle],
+    nav button,
+    [data-slot="sidebar.session.action"] > button
+  ):focus-visible,
+[data-siji-sidebar] [role="treeitem"]:focus-visible {
+  outline: var(--siji-sidebar-focus-width) solid var(--dsw-alias-brand-primary);
+  outline-offset: var(--siji-sidebar-focus-offset);
+}
+
+/* Footer 只画分隔与轻底色，不给内含 fixed 设置面板的容器加滤镜/变换。 */
+[data-siji-sidebar] [data-siji-controls-foot] {
+  padding-block-start: var(--siji-sidebar-foot-gap);
+  background: linear-gradient(var(--siji-sidebar-rule), var(--siji-sidebar-rule)) top / 100%
+    var(--siji-sidebar-rule-width) no-repeat;
+}
+[data-siji-sidebar] [data-siji-controls-account] {
+  border-radius: var(--siji-sidebar-button-radius);
+  background-color: var(--siji-sidebar-account-fill);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-siji-sidebar] [data-slot="sidebar.session.action"] > button:first-child {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  [data-siji-sidebar] [role="treeitem"][aria-selected="true"],
+  [data-siji-sidebar] nav > :has(button[aria-current="page"]) {
+    outline: var(--siji-sidebar-rule-width) solid Highlight;
+    outline-offset: var(--siji-sidebar-focus-offset);
+  }
+}
+`;
+
 // src/client/styles.ts
 var STYLE_ID = "siji-style";
-var styleText = base_default + SEASON_ORDER.map((season) => ["light", "dark"].map((scheme) => {
+var styleText = base_default + sidebar_default + SEASON_ORDER.map((season) => ["light", "dark"].map((scheme) => {
   const selector = scheme === "dark" ? "body[data-ds-dark-theme]" : "body";
   return `:root[data-siji-season="${season}"] ${selector} {
-          ${Object.entries(composerPropertiesFor(season, scheme === "dark")).map(([name, value]) => `${name}: ${value};`).join(`
+          ${Object.entries({
+    ...composerPropertiesFor(season, scheme === "dark"),
+    ...sidebarPropertiesFor(season, scheme === "dark")
+  }).map(([name, value]) => `${name}: ${value};`).join(`
 `)}
         }`;
 }).join(`
@@ -11433,6 +11550,36 @@ function installStyle() {
   element.textContent = styleText;
   document.head.append(element);
   return () => element.remove();
+}
+
+// src/client/sidebar.ts
+var SIDEBAR = "data-siji-sidebar";
+function installSidebar() {
+  let marked = new Set;
+  const locate = () => {
+    const next = new Set;
+    for (const toggle of document.querySelectorAll("[data-sidebar-toggle]")) {
+      const root = toggle.closest("[data-window-drag]")?.parentElement;
+      if (root instanceof HTMLElement)
+        next.add(root);
+    }
+    for (const root of marked)
+      if (!next.has(root))
+        root.removeAttribute(SIDEBAR);
+    for (const root of next)
+      if (!marked.has(root))
+        root.setAttribute(SIDEBAR, "");
+    marked = next;
+  };
+  locate();
+  const observer = new MutationObserver(locate);
+  observer.observe(document.body, { childList: true, subtree: true });
+  return () => {
+    observer.disconnect();
+    for (const root of marked)
+      root.removeAttribute(SIDEBAR);
+    marked.clear();
+  };
 }
 
 // src/client/index.ts
@@ -11456,7 +11603,9 @@ function apply2(ctx) {
   ctx.effect(() => {
     const removeStyle = installStyle();
     const removeOptics = installOptics();
+    const removeSidebar = installSidebar();
     return () => {
+      removeSidebar();
       removeOptics();
       removeStyle();
     };

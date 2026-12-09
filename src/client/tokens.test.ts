@@ -228,6 +228,14 @@ describe("对比度", () => {
         const foreground = tokenFor(season, "--dsw-alias-label-on-color")[scheme];
         expect(contrast(foreground, background)).toBeGreaterThanOrEqual(4.5);
       });
+      test(`${season}/${scheme}：侧栏控件与当前会话保留文字和焦点对比度`, () => {
+        const skin = SEASON_SKINS[season][scheme];
+        for (const background of [skin.layer1, skin.layer2, skin.active]) {
+          expect(contrast(skin.text, background)).toBeGreaterThanOrEqual(7);
+          expect(contrast(skin.secondary, background)).toBeGreaterThanOrEqual(4.5);
+          expect(contrast(skin.brand, background)).toBeGreaterThanOrEqual(3);
+        }
+      });
     }
   }
 });

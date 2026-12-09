@@ -29,7 +29,7 @@
     "typescript": "^7.0.2",
     "vgpu": "0.6.0"
   },
-  "version": "0.1.1",
+  "version": "0.1.2",
   "main": "./plugin/index.js",
   "exports": {
     ".": "./plugin/index.js",

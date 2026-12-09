@@ -3,9 +3,10 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { composerPropertiesFor, tokenTableFor } from "../src/client/tokens";
+import { composerPropertiesFor, sidebarPropertiesFor, tokenTableFor } from "../src/client/tokens";
 import { SEASONS, type Season } from "../src/client/season";
 import { withChrome } from "./chrome.mjs";
+import { hostSidebar, accountFixtureCss, scopeHostCss } from "./host-sidebar";
 
 const root = resolve(import.meta.dir, "..");
 const cache = resolve(root, ".cache/previews");
@@ -25,7 +26,7 @@ await render([
   "--season",
   "all",
   "--width",
-  "1160",
+  "1120",
   "--height",
   "876",
   "--dpr",
@@ -51,12 +52,36 @@ const styles = await Bun.build({
   minify: true,
   loader: { ".css": "text" },
 });
+const sidebarModules = await Bun.build({
+  entrypoints: [
+    resolve(root, "src/client/sidebar.ts"),
+    resolve(root, "src/client/controls-placement.ts"),
+  ],
+  target: "browser",
+  format: "cjs",
+});
+assert(sidebarModules.success, "Sidebar modules could not be bundled");
+const sidebarScripts = await Promise.all(sidebarModules.outputs.map((output) => output.text()));
 assert(styles.success, "Styles could not be bundled");
 const styleModule = await import(
   `data:text/javascript;base64,${Buffer.from(await styles.outputs[0]!.text()).toString("base64")}`
 );
+const hostCssDir = resolve(process.env.SIJI_HOST_CSS_DIR ?? ".cache/theme-css");
+const sidebarCss = await Promise.all(
+  ["sidebar", "workspace"].map(async (name) =>
+    scopeHostCss(await readFile(resolve(hostCssDir, name + ".css"), "utf8"), name),
+  ),
+);
 const css =
-  styleModule.styleText + "\n" + (await readFile(resolve(import.meta.dir, "preview.css"), "utf8"));
+  (await readFile(resolve(hostCssDir, "design-platform.css"), "utf8")) +
+  "\n" +
+  sidebarCss.join("\n") +
+  "\n" +
+  accountFixtureCss +
+  "\n" +
+  styleModule.styleText +
+  "\n" +
+  (await readFile(resolve(import.meta.dir, "preview.css"), "utf8"));
 const uri = async (file: string) =>
   `data:image/png;base64,${(await readFile(file)).toString("base64")}`;
 
@@ -72,6 +97,7 @@ function variables(season: Season, dark: boolean) {
   return [
     ...Object.entries(tokenTableFor(season)).map(([name, value]) => [name, value[scheme]]),
     ...Object.entries(composerPropertiesFor(season, dark)),
+    ...Object.entries(sidebarPropertiesFor(season, dark)),
   ]
     .map(([name, value]) => `${name}:${value}`)
     .join(";");
@@ -101,7 +127,7 @@ for (const choice of choices) {
   const material = await uri(`${cache}/composer/${season}-${scheme}-idle.png`);
   const small = await uri(`${cache}/small-composer/${season}-${scheme}-idle.png`);
   const label = SEASONS[season].label;
-  const app = `<div class="app"><aside class="sidebar"><div class="app-brand">deepseek<small>HARNESS</small></div><div class="new-chat">⊕ 新会话</div><div class="nav-row"><span>◇</span>插件</div><div class="nav-row"><span>▦</span>插件市场</div><div class="nav-row"><span>◷</span>运行历史</div><div class="nav-label">工作区</div><div class="nav-row"><span>▱</span>我的项目</div><div class="nav-row nav-active"><span>◌</span>四时主题预览</div><div class="nav-row"><span>◌</span>构建与验证</div><div class="account"><div class="avatar">用</div>本地用户<div data-siji-band data-season="${season}"><div class="siji-band__trigger"><span class="siji-band__pip">${label}</span></div></div></div></aside><header class="app-header"><strong>四时主题预览</strong><span>对话　　轨迹　　上下文　　统计</span></header><main class="viewport"><img class="world-texture" src="${world}" alt=""><article class="transcript"><div class="user-message">帮我梳理一下仓库的目录和构建流程。</div><h2>源码与发布入口</h2><p>源码保存在 <code>src/</code>，构建后的插件位于 <code>plugin/</code>。主题会跟随本地季节变化，也可以在用户入口旁手动选择。</p><div class="tool-reading"><div><span>读取目录与配置</span><span>完成</span></div><i></i></div><p>季节状态、主题配色与输入框材质各有清晰的边界。正文保留安静的阅读空间，天气集中在页边。</p><div class="code">src/\n  client/\n    season.ts       季节与本地偏好\n    tokens.ts       四季明暗配色\n    surface.ts      天气与表面生命周期\n    shaders/        WGSL 材质</div><p>使用 <code>bun run build</code> 更新预构建产物，再运行 <code>bun run check</code> 检查类型、构建一致性与测试。</p><p>输入区与底部统计保持固定的层次，后方内容经过玻璃模糊后透出。每个季节都保留相同的布局与操作习惯。</p><div class="message-foot">已完成　·　示例会话</div><p>继续写下你的下一个想法。</p></article><footer class="preview-seat">${composer(material)}<div data-composer-dock class="preview-dock"><span data-composer-stat="activity"><span>${gauge}<span>1 轮 12 步 · 194 tok/s</span></span></span><span data-composer-stat="usage"><span>${database}<span>346K tok · 缓存 89%</span></span></span><span><button aria-haspopup="dialog">${ring}<span>9%</span></button></span></div></footer></main></div>`;
+  const app = `<div class="app"><aside class="preview-sidebar">${hostSidebar("web", label)}</aside><header class="app-header"><strong>四时主题预览</strong><span>对话　　轨迹　　上下文　　统计</span></header><main class="viewport"><img class="world-texture" src="${world}" alt=""><article class="transcript"><div class="user-message">帮我梳理一下仓库的目录和构建流程。</div><h2>源码与发布入口</h2><p>源码保存在 <code>src/</code>，构建后的插件位于 <code>plugin/</code>。主题会跟随本地季节变化，也可以在用户入口旁手动选择。</p><div class="tool-reading"><div><span>读取目录与配置</span><span>完成</span></div><i></i></div><p>季节状态、主题配色与输入框材质各有清晰的边界。正文保留安静的阅读空间，天气集中在页边。</p><div class="code">src/\n  client/\n    season.ts       季节与本地偏好\n    tokens.ts       四季明暗配色\n    surface.ts      天气与表面生命周期\n    shaders/        WGSL 材质</div><p>使用 <code>bun run build</code> 更新预构建产物，再运行 <code>bun run check</code> 检查类型、构建一致性与测试。</p><p>输入区与底部统计保持固定的层次，后方内容经过玻璃模糊后透出。每个季节都保留相同的布局与操作习惯。</p><div class="message-foot">已完成　·　示例会话</div><p>继续写下你的下一个想法。</p></article><footer class="preview-seat">${composer(material)}<div data-composer-dock class="preview-dock"><span data-composer-stat="activity"><span>${gauge}<span>1 轮 12 步 · 194 tok/s</span></span></span><span data-composer-stat="usage"><span>${database}<span>346K tok · 缓存 89%</span></span></span><span><button aria-haspopup="dialog">${ring}<span>9%</span></button></span></div></footer></main></div>`;
   const file = resolve(cache, `${season}.html`);
   await writeFile(file, document(app, season, dark));
   pages.push({ file, width: 1400, height: 940, output: `${season}.png` });
@@ -142,6 +168,15 @@ await withChrome(1600, 800, async (page) => {
       await new Promise((resolveTick) => setTimeout(resolveTick, 50));
     }
     assert(ready, `Preview did not load: ${entry.output}`);
+    if (["spring.png", "summer.png", "autumn.png", "winter.png"].includes(entry.output)) {
+      await page.evaluate(`(() => {
+        const modules = ${JSON.stringify(sidebarScripts)}.map(source => new Function('const module={exports:{}};'+source+';return module.exports;')());
+        const {installSidebar}=modules.find(mod => mod.installSidebar);
+        const {installControlsPlacement}=modules.find(mod => mod.installControlsPlacement);
+        installSidebar();installControlsPlacement(document.querySelector('[data-siji-band]'));
+        return true;
+      })()`);
+    }
     await page.evaluate(
       "Promise.all([...document.images].map(image => image.decode())).then(() => document.fonts.ready).then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))).then(() => true)",
     );

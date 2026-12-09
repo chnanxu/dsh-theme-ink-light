@@ -24,6 +24,10 @@
 
 季节按钮仍注册在 `sidebar.footer.action`，通过可撤销标记和 ResizeObserver 在账户右侧留位，窄侧栏上下排列。不要给账户祖先添加 `container-type` 或尺寸隔离，否则会改变 fixed 设置面板的包含块。
 
+侧栏的 `data-siji-sidebar` 通过宿主按钮与拖拽行定位，路由/抽屉重挂时撤销旧标记。材质只用背景渐变、颜色和描边，不给侧栏祖先添加 transform、filter、backdrop-filter、isolation 或新裁切。选中项使用语义 aria 属性，不覆盖工作区缩进、拖拽伪元素与标题滚动。详见[侧栏设计](SIDEBAR-DESIGN.md)。
+
+浮窗属于独立功能，不在主题内增加窗口、认证或会话逻辑；Safari 的系统置顶需要原生配套应用。详见[独立浮窗方案](FLOATING-WINDOW.md)。
+
 ## 构建契约
 
 宿主只通过 `window.__ModuleLoader__.load({ id, factory })` 加载客户端，factory 的外部依赖只有宿主提供的 React。vgpu 打入客户端，WGSL 由 `@vgpu/wgsl/prepare` 在构建期预编译。

@@ -1,6 +1,6 @@
 {
   "name": "dsh-theme-siji",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "四时 Siji：DeepSeek Harness Web 四季主题，提供自动换季、明暗配色、WebGPU 天气与磨砂玻璃输入框。",
   "type": "module",

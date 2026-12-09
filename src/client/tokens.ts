@@ -259,6 +259,27 @@ export function composerPropertiesFor(season: Season, dark: boolean): Record<str
   };
 }
 
+/** 侧栏与预览共用同一组材质参数；控件几何仍由 DSH 管理。 */
+export function sidebarPropertiesFor(season: Season, dark: boolean): Record<string, string> {
+  const skin = SEASON_SKINS[season][dark ? "dark" : "light"];
+  return {
+    "--siji-sidebar-ground": `color-mix(in srgb, ${skin.layer2} ${dark ? 48 : 72}%, ${skin.base})`,
+    "--siji-sidebar-wash": inked(skin.brand, dark ? 0.09 : 0.08),
+    "--siji-sidebar-sheen": dark ? "rgba(255, 255, 255, 0.025)" : "rgba(255, 255, 255, 0.36)",
+    "--siji-sidebar-rule": inked(skin.text, dark ? 0.09 : 0.08),
+    "--siji-sidebar-button-fill": skin.layer1,
+    "--siji-sidebar-button-hover": skin.layer3,
+    "--siji-sidebar-button-edge": inked(skin.brand, dark ? 0.26 : 0.18),
+    "--siji-sidebar-selected-edge": inked(skin.brand, dark ? 0.34 : 0.24),
+    "--siji-sidebar-button-shadow": dark
+      ? "0 2px 6px -3px rgba(0, 0, 0, 0.3)"
+      : "0 2px 6px -3px rgba(0, 0, 0, 0.12)",
+    "--siji-sidebar-hover": inked(skin.brand, dark ? 0.09 : 0.06),
+    "--siji-sidebar-selected-hover": `color-mix(in srgb, ${skin.active} 90%, ${skin.brand})`,
+    "--siji-sidebar-account-fill": inked(skin.layer1, dark ? 0.45 : 0.48),
+  };
+}
+
 /** 中性描边：亮色用黑、暗色用白，透明度逐档递增。 */
 const hairline = (alpha: number) =>
   pair(`rgba(0, 0, 0, ${alpha})`, `rgba(255, 255, 255, ${alpha})`);

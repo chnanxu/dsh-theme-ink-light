@@ -10,6 +10,7 @@ import { installOptics } from "./optics";
 import { getSeasonState, installSeason, subscribeSeason } from "./season";
 import { installSeasonSurfaces } from "./surface";
 import { installStyle } from "./styles";
+import { installSidebar } from "./sidebar";
 import { TOKEN_SOURCE, tokenTableFor } from "./tokens";
 import type { ClientContext, Disposable } from "./types";
 
@@ -43,8 +44,10 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => {
     const removeStyle = installStyle();
     const removeOptics = installOptics();
+    const removeSidebar = installSidebar();
 
     return () => {
+      removeSidebar();
       removeOptics();
       removeStyle();
     };

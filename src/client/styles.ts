@@ -7,20 +7,25 @@
  */
 
 import baseCss from "./styles/base.css";
+import sidebarCss from "./styles/sidebar.css";
 import { SEASON_ORDER } from "./season";
-import { composerPropertiesFor } from "./tokens";
+import { composerPropertiesFor, sidebarPropertiesFor } from "./tokens";
 import type { Disposable } from "./types";
 
 export const STYLE_ID = "siji-style";
 
 export const styleText =
   baseCss +
+  sidebarCss +
   SEASON_ORDER.map((season) =>
     (["light", "dark"] as const)
       .map((scheme) => {
         const selector = scheme === "dark" ? "body[data-ds-dark-theme]" : "body";
         return `:root[data-siji-season="${season}"] ${selector} {
-          ${Object.entries(composerPropertiesFor(season, scheme === "dark"))
+          ${Object.entries({
+            ...composerPropertiesFor(season, scheme === "dark"),
+            ...sidebarPropertiesFor(season, scheme === "dark"),
+          })
             .map(([name, value]) => `${name}: ${value};`)
             .join("\n")}
         }`;

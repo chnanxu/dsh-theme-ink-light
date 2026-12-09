@@ -26,7 +26,7 @@ dsh plugin --profile web add /absolute/path/to/dsh-theme-siji
 
 ## 使用
 
-用户入口右侧的圆形季节按钮可以切换四季、明暗和跟随系统。收起侧栏时，主题按钮与用户入口上下排列。
+用户入口右侧的圆形季节按钮可以切换四季、明暗和跟随系统。收起侧栏时，主题按钮与用户入口上下排列。侧栏使用同源季节材质，保留 DSH 的宽度、工作区树与折叠交互。
 
 默认按本地月份自动换季：3–5 月为春，6–8 月为夏，9–11 月为秋，12–2 月为冬。也可手动固定某一季，选择“随四时”后恢复自动切换。
 
@@ -71,6 +71,7 @@ bun run check
 源码位于 `src/`，预构建产物位于 `plugin/`。安装无需现场编译。详细说明：
 
 - [开发、预览生成与回归测试](docs/DEVELOPMENT.md)
+- [独立浮窗方案（尚未交付）](docs/FLOATING-WINDOW.md)
 - [架构与宿主布局约束](docs/ARCHITECTURE.md)
 - [打包与市场收录](docs/RELEASING.md)
 - [更新记录](CHANGELOG.md)
