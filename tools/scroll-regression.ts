@@ -201,7 +201,8 @@ async function main() {
     await frames(12);
     const weather = phaseShell.querySelector<HTMLElement>("[data-siji-weather]")!;
     assert(
-      Math.abs(weather.getBoundingClientRect().height - replacement.clientHeight) < 1,
+      Math.abs(weather.getBoundingClientRect().height - replacement.parentElement!.clientHeight) <
+        1,
       "首次发送重建滚动容器后，天气仍使用旧视口几何",
     );
     assert(
@@ -236,7 +237,7 @@ async function main() {
     }
     const mounted = measure();
     assert(
-      shell.querySelector("[data-siji-world-canvas]")?.parentElement === elements().content,
+      shell.querySelector("[data-siji-world-layer]")?.parentElement === elements().content,
       "世界画布没有独立于滚动容器与输入座",
     );
     assert(
@@ -255,6 +256,22 @@ async function main() {
     window.__scrollRegression.results.push(report);
     console.log(JSON.stringify(report));
     assert(mounted.scrollWidth === baseline.scrollWidth, "天气层撑大横向滚动范围");
+    const paint = elements().content.querySelector<HTMLElement>("[data-siji-world-layer]")!;
+    const painted = elements()
+      .content.querySelector<HTMLElement>("[data-siji-weather]")!
+      .getBoundingClientRect();
+    const edge = elements().content.getBoundingClientRect();
+    assert(
+      Math.abs(
+        painted.right -
+          (edge.left + elements().content.clientLeft + elements().content.clientWidth),
+      ) < 1,
+      "右侧滚动条预留区未被天气覆盖",
+    );
+    assert(
+      ["strict", "content", "size layout style paint"].includes(getComputedStyle(paint).contain),
+      "天气装饰层缺少绘制隔离",
+    );
     assert(mounted.scrollHeight === baseline.scrollHeight, "天气层撑大纵向滚动范围");
     assert(
       samples.every((s) => s.scrollHeight === baseline.scrollHeight),

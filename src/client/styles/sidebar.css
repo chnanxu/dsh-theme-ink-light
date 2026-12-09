@@ -72,6 +72,7 @@ html[data-platform="darwin"] [data-siji-sidebar] {
 /* Footer 只画分隔与轻底色，不给内含 fixed 设置面板的容器加滤镜/变换。 */
 [data-siji-sidebar] [data-siji-controls-foot] {
   padding-block-start: var(--siji-sidebar-foot-gap);
+  row-gap: var(--siji-sidebar-foot-gap);
   background: linear-gradient(var(--siji-sidebar-rule), var(--siji-sidebar-rule)) top / 100%
     var(--siji-sidebar-rule-width) no-repeat;
 }

@@ -388,6 +388,15 @@ body[data-ds-dark-theme] [data-siji-band] .siji-band__menu {
   opacity: 1;
 }
 
+[data-siji-world-layer] {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  contain: strict;
+  overflow: clip;
+  pointer-events: none;
+}
+
 /* ---------------- 气候底：CSS 保底层 ----------------
    不依赖 GPU。与画布同位置、同尺寸，垫在画布下面；WebGPU 不可用时它就是天气。
    normal 保留输入卡对后方 DOM 的 backdrop 取样。screen 会让 Chrome 在这里
