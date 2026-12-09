@@ -11,7 +11,7 @@
 ## 安装
 
 ```sh
-dsh plugin --profile web add https://github.com/chnanxu/dsh-theme-ink-light
+dsh plugin --profile web add https://github.com/chnanxu/dsh-theme-siji
 ```
 
 安装后重新启动 `dsh web`。已经安装、只更新了插件产物时，强制刷新页面即可。
@@ -19,10 +19,10 @@ dsh plugin --profile web add https://github.com/chnanxu/dsh-theme-ink-light
 本地开发也可安装仓库根目录：
 
 ```sh
-dsh plugin --profile web add /absolute/path/to/dsh-theme-ink-light
+dsh plugin --profile web add /absolute/path/to/dsh-theme-siji
 ```
 
-> 旧版包名是 `dsh-theme-ink-light`。更新为四时时，先移除旧主题再安装，避免两套主题同时覆盖配色。仓库地址保持不变，当前包名为 `dsh-theme-siji`。
+> 仓库与当前包名已统一为 `dsh-theme-siji`。旧版包名为 `dsh-theme-ink-light`，升级时先移除旧主题，避免两套主题同时覆盖配色。
 
 ## 使用
 

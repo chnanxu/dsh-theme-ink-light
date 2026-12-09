@@ -28,7 +28,7 @@ npm publish dist/dsh-theme-siji-0.1.1.tgz --access public
 
 ## awesome-dsh-plugin
 
-依据 [贡献指南](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/blob/main/contributing.md)，投稿只需在对方仓库新增 `data/plugins/chnanxu__dsh-theme-ink-light.yml`，内容见本目录的 [条目文件](chnanxu__dsh-theme-ink-light.yml)。分类为 `theme`，图标为 GitHub 托管的 PNG。
+依据 [贡献指南](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/blob/main/contributing.md)，投稿只需在对方仓库新增 `data/plugins/chnanxu__dsh-theme-siji.yml`，内容见本目录的 [条目文件](chnanxu__dsh-theme-siji.yml)。分类为 `theme`，图标为 GitHub 托管的 PNG。
 
 `screenshots.json` 放在本仓库根目录，按顺序声明封面及四季图片，路径均在仓库内。以后更新图片只需推送本仓库。
 

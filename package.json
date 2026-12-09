@@ -55,11 +55,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/chnanxu/dsh-theme-ink-light.git"
+    "url": "git+https://github.com/chnanxu/dsh-theme-siji.git"
   },
-  "homepage": "https://github.com/chnanxu/dsh-theme-ink-light#readme",
+  "homepage": "https://github.com/chnanxu/dsh-theme-siji#readme",
   "bugs": {
-    "url": "https://github.com/chnanxu/dsh-theme-ink-light/issues"
+    "url": "https://github.com/chnanxu/dsh-theme-siji/issues"
   },
   "packageManager": "bun@1.4.5",
   "dsh": {

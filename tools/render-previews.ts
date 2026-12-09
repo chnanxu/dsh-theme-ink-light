@@ -110,7 +110,7 @@ for (const choice of choices) {
   );
 }
 
-const cover = `<div class="cover"><div class="cover-top"><span>SEASONS, AT YOUR DESK.</span><span>DEEPSEEK HARNESS · THEME</span></div><div class="cover-heading"><h1>四时</h1><b>Siji</b><p>春雨、夏夜、秋叶与冬霜。</p></div><div class="season-windows">${coverTiles.join("")}</div><div class="cover-footer"><span>随季节换装<i></i>明暗配色<i></i>磨砂玻璃输入框</span><span>chnanxu / dsh-theme-ink-light</span></div></div>`;
+const cover = `<div class="cover"><div class="cover-top"><span>SEASONS, AT YOUR DESK.</span><span>DEEPSEEK HARNESS · THEME</span></div><div class="cover-heading"><h1>四时</h1><b>Siji</b><p>春雨、夏夜、秋叶与冬霜。</p></div><div class="season-windows">${coverTiles.join("")}</div><div class="cover-footer"><span>随季节换装<i></i>明暗配色<i></i>磨砂玻璃输入框</span><span>chnanxu / dsh-theme-siji</span></div></div>`;
 const coverFile = resolve(cache, "cover.html");
 await writeFile(coverFile, document(cover));
 pages.unshift({ file: coverFile, width: 1600, height: 800, output: "cover.png" });

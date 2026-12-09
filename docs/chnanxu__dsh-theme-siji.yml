@@ -1,7 +1,7 @@
-url: https://github.com/chnanxu/dsh-theme-ink-light
-name: chnanxu/dsh-theme-ink-light
+url: https://github.com/chnanxu/dsh-theme-siji
+name: chnanxu/dsh-theme-siji
 category: theme
 description:
   en: Seasonal themes for DSH Web, with WebGPU weather, light/dark palettes and a glass composer.
   zh: 为 DeepSeek Harness Web 提供四季明暗主题、WebGPU 天气效果与磨砂玻璃输入框。
-icon: https://raw.githubusercontent.com/chnanxu/dsh-theme-ink-light/main/assets/icon.png
+icon: https://raw.githubusercontent.com/chnanxu/dsh-theme-siji/main/assets/icon.png
