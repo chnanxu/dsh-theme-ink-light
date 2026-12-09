@@ -8,7 +8,9 @@
 
 世界天气与输入卡各持一张 canvas、Surface、Effect，共用 GPU device 和 30fps 帧循环，DPR 上限为 2。两种效果预编译完成后才开始绘制；页面隐藏暂停，减少动态效果时使用固定时刻的静帧并停止指针反射跟随。DOM 重挂时复用画布和上下文。
 
-世界天气挂到 `conversation.content` 的独立底层，与滚动容器和 composer seat 平行；只在 content 上建立叠层隔离。尺寸仍来自会话滚动容器的 `clientWidth/clientHeight`，原点为其 rect 加 `clientLeft/clientTop`，再换算到 content 的局部坐标。**不能改用外部 content 的 border box 尺寸**：滚动条和外边距会产生横向溢出，再导致触底时高度持续增长、输入区抖动。
+世界天气挂到 `conversation.content` 下的独立装饰层，与滚动容器和 composer seat 平行。装饰层绝对填满 content padding box，使用 `contain:strict` 和 `overflow:clip` 隔绝滚动溢出；天气 canvas 与 CSS 保底层画到这个边界，覆盖原生 scrollbar gutter 和 2px 外边距，消除右侧空白带。
+
+正文留白中心仍按 `scroll.clientWidth` 及 `clientLeft` 换算，兼容左侧滚动条；composer 坐标相对装饰面原点。**只有独立裁切的绘制层可以使用 content.clientWidth/clientHeight，不能把同样尺寸的画布直接塞进 scroller 或 sticky seat**：这会重新引入横向溢出、触底高度持续增长及抖动。
 
 重挂检测同时比较 content、scroll、seat 和 card。首次发送期间可能只换滚动容器而保留编辑器；漏掉 scroll 会继续测量已脱离 DOM 的视口。ResizeObserver 只调度下一帧同步，不在通知中直接写画布尺寸。
 

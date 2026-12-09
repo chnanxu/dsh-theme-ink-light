@@ -10307,11 +10307,11 @@ function isDarkTheme() {
 function clampDpr(max) {
   return Math.min(window.devicePixelRatio || 1, max);
 }
-function measureText(world, hosts, width) {
+function measureText(world, hosts, width, offset) {
   const raw = getComputedStyle(hosts.content).getPropertyValue("--dsh-chat-content-width");
   const parsed = Number.parseFloat(raw);
   const pixels = Math.max(width, 200);
-  const center = pixels * 0.5;
+  const center = offset + pixels * 0.5;
   const half = Number.isFinite(parsed) && parsed > 200 ? parsed * 0.5 : 0;
   world.textHalf = half > 0 ? Math.min(half, center - 12) : 0;
   world.textCenter = center;
@@ -10319,6 +10319,9 @@ function measureText(world, hosts, width) {
   world.canvas.dataset.textCenter = world.textCenter.toFixed(1);
 }
 function createWorld(state) {
+  const layer = document.createElement("div");
+  layer.setAttribute("data-siji-world-layer", "");
+  layer.setAttribute("aria-hidden", "true");
   const canvas = document.createElement("canvas");
   canvas.setAttribute(WORLD_CANVAS_ATTR, "");
   canvas.setAttribute("aria-hidden", "true");
@@ -10333,6 +10336,7 @@ function createWorld(state) {
   weather.style.zIndex = "-2";
   canvas.style.zIndex = "-1";
   const world = {
+    layer,
     canvas,
     weather,
     dpr: clampDpr(2),
@@ -10355,31 +10359,32 @@ function createWorld(state) {
       const seatRect = hosts.seat.getBoundingClientRect();
       const cardRect = hosts.card.getBoundingClientRect();
       const viewportLeft = scrollRect.left + hosts.scroll.clientLeft;
-      const viewportTop = scrollRect.top + hosts.scroll.clientTop;
-      const left = Math.round(viewportLeft - contentRect.left - hosts.content.clientLeft);
-      const top = Math.round(viewportTop - contentRect.top - hosts.content.clientTop);
-      const width = hosts.scroll.clientWidth;
-      const height = hosts.scroll.clientHeight;
+      const paintLeft = contentRect.left + hosts.content.clientLeft;
+      const paintTop = contentRect.top + hosts.content.clientTop;
+      const width = hosts.content.clientWidth;
+      const height = hosts.content.clientHeight;
       if (width < 80 || height < 80)
         return false;
-      const composerTop = Math.max(0, Math.min(height, Math.round(seatRect.top - viewportTop)));
-      const cardLeft = Math.round(cardRect.left - viewportLeft);
-      const cardTop = Math.round(cardRect.top - viewportTop);
+      const composerTop = Math.max(0, Math.min(height, Math.round(seatRect.top - paintTop)));
+      const cardLeft = Math.round(cardRect.left - paintLeft);
+      const cardTop = Math.round(cardRect.top - paintTop);
       const cardWidth = Math.round(cardRect.width);
       const cardHeight = Math.round(cardRect.height);
-      const key = `${left}|${top}|${width}|${height}|${composerTop}|${cardLeft}|${cardTop}|${cardWidth}|${cardHeight}`;
+      const textOffset = Math.round(viewportLeft - paintLeft);
+      const viewportWidth = hosts.scroll.clientWidth;
+      const key = `${textOffset}|${viewportWidth}|${width}|${height}|${composerTop}|${cardLeft}|${cardTop}|${cardWidth}|${cardHeight}`;
       if (key !== world.geometryKey) {
         world.geometryKey = key;
         for (const element of [weather, canvas]) {
-          element.style.left = `${left}px`;
-          element.style.top = `${top}px`;
+          element.style.left = "0px";
+          element.style.top = "0px";
           element.style.width = `${width}px`;
           element.style.height = `${height}px`;
         }
         world.composerTop = composerTop;
         world.composer = [cardLeft, cardTop, cardWidth, cardHeight];
         canvas.dataset.composerTop = composerTop.toFixed(0);
-        measureText(world, hosts, width);
+        measureText(world, hosts, viewportWidth, textOffset);
       }
       return world.drawable && canvas.isConnected;
     },
@@ -10421,9 +10426,10 @@ function mountWorld(world, hosts) {
   const host = hosts.content;
   world.restyle?.();
   world.restyle = isolate(host);
-  host.appendChild(world.weather);
+  world.layer.appendChild(world.weather);
   if (world.drawable)
-    host.appendChild(world.canvas);
+    world.layer.appendChild(world.canvas);
+  host.appendChild(world.layer);
   world.hosts = hosts;
   world.geometryKey = "";
   world.sync();
@@ -10510,8 +10516,7 @@ function installSeasonSurfaces(onThemeChange) {
       refresh();
       return;
     }
-    world.canvas.remove();
-    world.weather.remove();
+    world.layer.remove();
     composer.unmount();
     world.hosts = null;
     world.restyle?.();
@@ -10530,7 +10535,7 @@ function installSeasonSurfaces(onThemeChange) {
         attachHosts(null);
       return false;
     }
-    const same = world.hosts !== null && world.hosts.content === hosts.content && world.hosts.scroll === hosts.scroll && world.hosts.seat === hosts.seat && world.hosts.card === hosts.card && world.weather.parentElement === hosts.content && (!world.drawable || world.canvas.parentElement === hosts.content && composer.canvas.parentElement === hosts.card);
+    const same = world.hosts !== null && world.hosts.content === hosts.content && world.hosts.scroll === hosts.scroll && world.hosts.seat === hosts.seat && world.hosts.card === hosts.card && world.layer.parentElement === hosts.content && world.weather.parentElement === world.layer && (!world.drawable || world.canvas.parentElement === world.layer && composer.canvas.parentElement === hosts.card);
     if (same) {
       if (world.sync() && reduced)
         drawStatic();
@@ -10555,7 +10560,7 @@ function installSeasonSurfaces(onThemeChange) {
           return;
         }
         for (const node of record.addedNodes) {
-          if (node === world.canvas || node === world.weather || node === composer.canvas)
+          if (node === world.layer || node === world.canvas || node === world.weather || node === composer.canvas)
             continue;
           if (node instanceof Element && (node.matches("[data-conversation-content], [data-conversation-scroll], [data-composer-card], [data-composer-seat]") || node.querySelector("[data-conversation-content], [data-composer-card]"))) {
             schedule();
@@ -10563,7 +10568,7 @@ function installSeasonSurfaces(onThemeChange) {
           }
         }
         for (const node of record.removedNodes) {
-          if (node === world.canvas || node === world.weather || node === composer.canvas) {
+          if (node === world.layer || node === world.canvas || node === world.weather || node === composer.canvas) {
             schedule();
             return;
           }
@@ -10710,6 +10715,7 @@ function installSeasonSurfaces(onThemeChange) {
     gpu = null;
     world.canvas.remove();
     world.weather.remove();
+    world.layer.remove();
     world.restyle?.();
     world.restyle = null;
     delete document.documentElement.dataset.sijiShader;
@@ -11105,6 +11111,15 @@ body[data-ds-dark-theme] [data-siji-band] .siji-band__menu {
   border-radius: 0;
   mix-blend-mode: normal;
   opacity: 1;
+}
+
+[data-siji-world-layer] {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  contain: strict;
+  overflow: clip;
+  pointer-events: none;
 }
 
 /* ---------------- 气候底：CSS 保底层 ----------------

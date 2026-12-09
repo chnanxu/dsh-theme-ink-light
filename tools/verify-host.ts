@@ -220,8 +220,9 @@ const harness = String.raw`async (config) => {
       replacement.append(...scroll.childNodes);scroll.replaceWith(replacement);scroll=replacement;
       fixture.style.height='560px';await frames(12);pinned();
       const weather=content.querySelector('[data-siji-weather]');
-      check(weather.parentElement===content,'天气仍挂在 sticky 输入座');
-      check(Math.abs(weather.getBoundingClientRect().height-scroll.clientHeight)<1,'继续测量已脱离 DOM 的旧滚动容器');
+      check(weather.parentElement.parentElement===content,'天气仍挂在 sticky 输入座');
+      check(Math.abs(weather.getBoundingClientRect().height-content.clientHeight)<1,'天气未匹配当前会话表面');
+      check(Math.abs(weather.getBoundingClientRect().right-(content.getBoundingClientRect().left+content.clientLeft+content.clientWidth))<1,'右侧滚动条预留区未覆盖');
       message.style.height='2400px';await frames();
       const height=scroll.scrollHeight;
       for(let i=0;i<12;i++){scroll.scrollTop=scroll.scrollHeight;await frames(1);check(scroll.scrollHeight===height,'触底滚动范围持续增长');pinned()}

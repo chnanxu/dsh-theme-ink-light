@@ -3,8 +3,8 @@
  *
  * 会话区是「窗外」，输入框是「案头」。世界天气挂在 conversation.content 的
  * 独立底层，与滚动容器、sticky composer 平行；它不进入二者的滚动与合成层。
- * 输入卡保留自己的局部材质和 backdrop blur。天气几何仍取滚动视口的 client
- * 尺寸，正文中心留白；首次发送时输入区的定位与挂载归宿完全由宿主管理。
+ * 输入卡保留自己的局部材质和 backdrop blur。逻辑几何取滚动视口的 client
+ * 尺寸；天气的绘制层独立裁切到整个 content，覆盖 scrollbar gutter，正文中心留白。
  *
  * 生命周期：DSH 的 conversation.content 槽是 session-maybe scope，切换会话
  * 会整体重挂 ConversationContent。这里持有唯一的 canvas 节点，用
@@ -62,6 +62,7 @@ interface WorldHosts {
 }
 
 interface World {
+  readonly layer: HTMLElement;
   readonly canvas: HTMLCanvasElement;
   readonly weather: HTMLElement;
   readonly dpr: number;
@@ -114,11 +115,11 @@ function clampDpr(max: number): number {
 }
 
 /** 文本列：读宿主已解析的 --dsh-chat-content-width，算半宽与中心。 */
-function measureText(world: World, hosts: WorldHosts, width: number): void {
+function measureText(world: World, hosts: WorldHosts, width: number, offset: number): void {
   const raw = getComputedStyle(hosts.content).getPropertyValue("--dsh-chat-content-width");
   const parsed = Number.parseFloat(raw);
   const pixels = Math.max(width, 200);
-  const center = pixels * 0.5;
+  const center = offset + pixels * 0.5;
   const half = Number.isFinite(parsed) && parsed > 200 ? parsed * 0.5 : 0;
   world.textHalf = half > 0 ? Math.min(half, center - 12) : 0;
   world.textCenter = center;
@@ -127,6 +128,9 @@ function measureText(world: World, hosts: WorldHosts, width: number): void {
 }
 
 function createWorld(state: LiveState): World {
+  const layer = document.createElement("div");
+  layer.setAttribute("data-siji-world-layer", "");
+  layer.setAttribute("aria-hidden", "true");
   const canvas = document.createElement("canvas");
   canvas.setAttribute(WORLD_CANVAS_ATTR, "");
   canvas.setAttribute("aria-hidden", "true");
@@ -144,6 +148,7 @@ function createWorld(state: LiveState): World {
   canvas.style.zIndex = "-1";
 
   const world: World = {
+    layer,
     canvas,
     weather,
     dpr: clampDpr(2),
@@ -170,35 +175,35 @@ function createWorld(state: LiveState): World {
       const contentRect = hosts.content.getBoundingClientRect();
       const seatRect = hosts.seat.getBoundingClientRect();
       const cardRect = hosts.card.getBoundingClientRect();
-      // 外层 content 包含滚动条和 2px 外边距，不能拿来给滚动容器内的画布定宽。
-      // 多出的宽度会生成横向滚动条，压低 sticky seat；每次到底再把画布对齐
-      // 外层高度，又会给 scrollHeight 加一条滚动条的高度，形成持续滚动/抖动。
-      // client 尺寸排除边框、滚动条；clientLeft/Top 同时兼容 RTL 左侧滚动条。
+      // 逻辑视口继续取 scroll.client*，保持正文/输入区坐标和滚动几何。
+      // 绘制表面扩展到 content 的 padding box，覆盖原生 scrollbar gutter 与 2px 外边距。
+      // 两张装饰面只存在于独立 contain:strict + overflow:clip 层，绝不参与滚动溢出。
       const viewportLeft = scrollRect.left + hosts.scroll.clientLeft;
-      const viewportTop = scrollRect.top + hosts.scroll.clientTop;
-      const left = Math.round(viewportLeft - contentRect.left - hosts.content.clientLeft);
-      const top = Math.round(viewportTop - contentRect.top - hosts.content.clientTop);
-      const width = hosts.scroll.clientWidth;
-      const height = hosts.scroll.clientHeight;
+      const paintLeft = contentRect.left + hosts.content.clientLeft;
+      const paintTop = contentRect.top + hosts.content.clientTop;
+      const width = hosts.content.clientWidth;
+      const height = hosts.content.clientHeight;
       if (width < 80 || height < 80) return false;
-      const composerTop = Math.max(0, Math.min(height, Math.round(seatRect.top - viewportTop)));
-      const cardLeft = Math.round(cardRect.left - viewportLeft);
-      const cardTop = Math.round(cardRect.top - viewportTop);
+      const composerTop = Math.max(0, Math.min(height, Math.round(seatRect.top - paintTop)));
+      const cardLeft = Math.round(cardRect.left - paintLeft);
+      const cardTop = Math.round(cardRect.top - paintTop);
       const cardWidth = Math.round(cardRect.width);
       const cardHeight = Math.round(cardRect.height);
-      const key = `${left}|${top}|${width}|${height}|${composerTop}|${cardLeft}|${cardTop}|${cardWidth}|${cardHeight}`;
+      const textOffset = Math.round(viewportLeft - paintLeft);
+      const viewportWidth = hosts.scroll.clientWidth;
+      const key = `${textOffset}|${viewportWidth}|${width}|${height}|${composerTop}|${cardLeft}|${cardTop}|${cardWidth}|${cardHeight}`;
       if (key !== world.geometryKey) {
         world.geometryKey = key;
         for (const element of [weather, canvas]) {
-          element.style.left = `${left}px`;
-          element.style.top = `${top}px`;
+          element.style.left = "0px";
+          element.style.top = "0px";
           element.style.width = `${width}px`;
           element.style.height = `${height}px`;
         }
         world.composerTop = composerTop;
         world.composer = [cardLeft, cardTop, cardWidth, cardHeight];
         canvas.dataset.composerTop = composerTop.toFixed(0);
-        measureText(world, hosts, width);
+        measureText(world, hosts, viewportWidth, textOffset);
       }
       return world.drawable && canvas.isConnected;
     },
@@ -240,8 +245,9 @@ function mountWorld(world: World, hosts: WorldHosts): void {
   const host = hosts.content;
   world.restyle?.();
   world.restyle = isolate(host);
-  host.appendChild(world.weather);
-  if (world.drawable) host.appendChild(world.canvas);
+  world.layer.appendChild(world.weather);
+  if (world.drawable) world.layer.appendChild(world.canvas);
+  host.appendChild(world.layer);
   world.hosts = hosts;
   world.geometryKey = "";
   world.sync();
@@ -339,8 +345,7 @@ export function installSeasonSurfaces(
       refresh();
       return;
     }
-    world.canvas.remove();
-    world.weather.remove();
+    world.layer.remove();
     composer.unmount();
     world.hosts = null;
     world.restyle?.();
@@ -365,9 +370,10 @@ export function installSeasonSurfaces(
       world.hosts.scroll === hosts.scroll &&
       world.hosts.seat === hosts.seat &&
       world.hosts.card === hosts.card &&
-      world.weather.parentElement === hosts.content &&
+      world.layer.parentElement === hosts.content &&
+      world.weather.parentElement === world.layer &&
       (!world.drawable ||
-        (world.canvas.parentElement === hosts.content &&
+        (world.canvas.parentElement === world.layer &&
           composer.canvas.parentElement === hosts.card));
     if (same) {
       if (world.sync() && reduced) drawStatic();
@@ -393,7 +399,13 @@ export function installSeasonSurfaces(
           return;
         }
         for (const node of record.addedNodes) {
-          if (node === world.canvas || node === world.weather || node === composer.canvas) continue;
+          if (
+            node === world.layer ||
+            node === world.canvas ||
+            node === world.weather ||
+            node === composer.canvas
+          )
+            continue;
           if (
             node instanceof Element &&
             (node.matches(
@@ -406,7 +418,12 @@ export function installSeasonSurfaces(
           }
         }
         for (const node of record.removedNodes) {
-          if (node === world.canvas || node === world.weather || node === composer.canvas) {
+          if (
+            node === world.layer ||
+            node === world.canvas ||
+            node === world.weather ||
+            node === composer.canvas
+          ) {
             schedule();
             return;
           }
@@ -558,6 +575,7 @@ export function installSeasonSurfaces(
     gpu = null;
     world.canvas.remove();
     world.weather.remove();
+    world.layer.remove();
     world.restyle?.();
     world.restyle = null;
     delete document.documentElement.dataset.sijiShader;
